@@ -304,6 +304,11 @@
   font-style: italic;
 }
 
+.tiptap-editor .ProseMirror .folio-bracket-text {
+  color: #4ba366;
+  font-family: "Fredoka", var(--font-sans);
+}
+
 .tiptap-editor .ProseMirror .folio-colon-label {
   font-family: var(--font-sans);
   font-size: 0.85em;

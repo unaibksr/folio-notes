@@ -45,6 +45,23 @@ import { FolderModal } from './components/Folders/FolderModal';
 import { FolderGrid } from './components/Mobile/FolderGrid';
 import { BottomNav } from './components/Mobile/BottomNav';
 import { NoteCard } from './components/Notes/NoteCard';
+import {
+  DEFAULT_FONT_SCALE,
+  FONT_SCALE_STEP,
+  FontSizeControls,
+  MAX_FONT_SCALE,
+  MIN_FONT_SCALE,
+} from './components/Common/FontSizeControls';
+
+const FONT_SCALE_STORAGE_KEY = 'folio-font-scale';
+
+function loadInitialFontScale(): number {
+  if (typeof window === 'undefined') return DEFAULT_FONT_SCALE;
+  const raw = window.localStorage.getItem(FONT_SCALE_STORAGE_KEY);
+  const parsed = raw ? Number.parseFloat(raw) : Number.NaN;
+  if (!Number.isFinite(parsed)) return DEFAULT_FONT_SCALE;
+  return Math.min(MAX_FONT_SCALE, Math.max(MIN_FONT_SCALE, Math.round(parsed * 10) / 10));
+}
 
 export function App() {
   const [notes, setNotes] = useState<Note[]>([]);
@@ -57,6 +74,7 @@ export function App() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+  const [fontScale, setFontScale] = useState<number>(loadInitialFontScale);
 
   // Mobile stack navigation
   const [mobileTab, setMobileTab] = useState<MobileTab>('notes');
@@ -175,6 +193,35 @@ export function App() {
       void flushPendingSave();
     };
   }, [reloadFromDb, triggerSync, flushPendingSave]);
+
+  // Apply global root font scale & persist to localStorage
+  useEffect(() => {
+    const isDefault = Math.abs(fontScale - DEFAULT_FONT_SCALE) < 0.001;
+    document.documentElement.style.fontSize = isDefault
+      ? ''
+      : `${Math.round(fontScale * 100)}%`;
+    try {
+      window.localStorage.setItem(FONT_SCALE_STORAGE_KEY, String(fontScale));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [fontScale]);
+
+  const handleDecreaseFontSize = useCallback(() => {
+    setFontScale((prev) =>
+      Math.max(MIN_FONT_SCALE, Math.round((prev - FONT_SCALE_STEP) * 10) / 10)
+    );
+  }, []);
+
+  const handleResetFontSize = useCallback(() => {
+    setFontScale(DEFAULT_FONT_SCALE);
+  }, []);
+
+  const handleIncreaseFontSize = useCallback(() => {
+    setFontScale((prev) =>
+      Math.min(MAX_FONT_SCALE, Math.round((prev + FONT_SCALE_STEP) * 10) / 10)
+    );
+  }, []);
 
   // Global shortcuts: Ctrl/Cmd + K for Command Palette, Escape to exit Fullscreen
   useEffect(() => {
@@ -531,6 +578,12 @@ export function App() {
               </button>
             </div>
             <div className="flex items-center gap-1.5">
+              <FontSizeControls
+                scale={fontScale}
+                onDecrease={handleDecreaseFontSize}
+                onReset={handleResetFontSize}
+                onIncrease={handleIncreaseFontSize}
+              />
               <button
                 type="button"
                 onClick={() => setIsPaletteOpen(true)}
@@ -703,7 +756,13 @@ export function App() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <FontSizeControls
+                    scale={fontScale}
+                    onDecrease={handleDecreaseFontSize}
+                    onReset={handleResetFontSize}
+                    onIncrease={handleIncreaseFontSize}
+                  />
                   {activeNote.deleted ? (
                     <>
                       <button

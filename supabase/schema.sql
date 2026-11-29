@@ -30,6 +30,9 @@ create index if not exists idx_notes_folder_id on public.notes(folder_id);
 
 -- Row Level Security (optional: enable if using Supabase Auth;
 -- for single-user anonymous/local-key setups, adjust policies accordingly)
+grant select, insert, update, delete on table public.folders to anon, authenticated;
+grant select, insert, update, delete on table public.notes to anon, authenticated;
+
 alter table public.folders enable row level security;
 alter table public.notes enable row level security;
 

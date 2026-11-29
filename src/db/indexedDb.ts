@@ -1,10 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { Folder, Note } from '../types/note';
-import {
-  ARCHIVE_RETENTION_MS,
-  computeWordCountAndReadingTime,
-  generateId,
-} from '../utils/text';
+import { ARCHIVE_RETENTION_MS } from '../utils/text';
 
 interface FolioDB extends DBSchema {
   notes: {
@@ -194,70 +190,6 @@ export async function getUnsyncedFolders(): Promise<Folder[]> {
   return all.filter((f) => !f.synced);
 }
 
-let seedPromise: Promise<void> | null = null;
-
 export function seedInitialDataIfEmpty(): Promise<void> {
-  if (!seedPromise) {
-    seedPromise = (async () => {
-      const db = await getDb();
-      const existingNotes = await db.getAll('notes');
-      const existingFolders = await db.getAll('folders');
-      if (existingNotes.length > 0 || existingFolders.length > 0) return;
-
-      const now = Date.now();
-      const journalId = generateId();
-      const researchId = generateId();
-
-      const folders: Folder[] = [
-        {
-          id: journalId,
-          name: 'Journal',
-          color: '#c7882a',
-          updatedAt: now,
-          synced: false,
-          deleted: false,
-        },
-        {
-          id: researchId,
-          name: 'Research',
-          color: '#3b82f6',
-          updatedAt: now,
-          synced: false,
-          deleted: false,
-        },
-      ];
-
-      const welcomeContent = `
-    <p>Welcome to <strong>Folio</strong> — an offline-first, minimalist rich-text workspace designed with the warmth of aged paper and ink.</p>
-    <p>Note: Try selecting any text to reveal the floating formatting menu, or press <code>Ctrl/Cmd + K</code> to open the Command Palette.</p>
-    <blockquote>"Simplicity is about subtracting the obvious and adding the meaningful."</blockquote>
-    <h2>Smart Paste &amp; Typography</h2>
-    <p>Paste Markdown with <code>$E = mc^2$</code> inline math or <code>$$\\int_0^\\infty e^{-x^2} dx$$</code> block equations and it converts cleanly to rich HTML.</p>
-    <p dir="rtl">اردو اور عربی تحریر کے لیے خودکار دائیں سے بائیں (RTL) سپورٹ موجود ہے۔</p>
-    <p>Status: Ready to write offline and sync in the background.</p>
-  `.trim();
-
-      const { wordCount, readingTime } = computeWordCountAndReadingTime(welcomeContent);
-
-      const welcomeNote: Note = {
-        id: generateId(),
-        title: 'Welcome to Folio',
-        content: welcomeContent,
-        folderId: journalId,
-        pinned: true,
-        tags: ['welcome', 'guide'],
-        wordCount,
-        readingTime,
-        updatedAt: now,
-        synced: false,
-        deleted: false,
-      };
-
-      for (const f of folders) {
-        await db.put('folders', f);
-      }
-      await db.put('notes', welcomeNote);
-    })();
-  }
-  return seedPromise;
+  return Promise.resolve();
 }

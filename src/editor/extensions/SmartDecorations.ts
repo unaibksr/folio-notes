@@ -41,7 +41,7 @@ function buildDecorations(doc: ProseMirrorNode): DecorationSet {
       }
     }
 
-    // 3. Inline quote highlighting ("..." or “...”) in non-code text nodes
+    // 3. Inline quote highlighting ("..." or “...”) and [bracketed] text in non-code text nodes
     if (node.isText && node.text && !node.marks.some((m) => m.type.name === 'code')) {
       const quoteRegex = /("[^"\n]{2,140}"|“[^”\n]{2,140}”)/g;
       let match: RegExpExecArray | null;
@@ -51,6 +51,17 @@ function buildDecorations(doc: ProseMirrorNode): DecorationSet {
         decorations.push(
           Decoration.inline(from, to, {
             class: 'folio-inline-quote',
+          })
+        );
+      }
+
+      const bracketRegex = /\[[^\]\n]+\]/g;
+      while ((match = bracketRegex.exec(node.text)) !== null) {
+        const from = pos + match.index;
+        const to = from + match[0].length;
+        decorations.push(
+          Decoration.inline(from, to, {
+            class: 'folio-bracket-text',
           })
         );
       }
