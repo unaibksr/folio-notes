@@ -1,0 +1,945 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Archive,
+  ArrowLeft,
+  Cloud,
+  CloudOff,
+  Folder as FolderIcon,
+  PanelLeftOpen,
+  Pin,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Tag,
+  Trash2,
+  Undo2,
+  X,
+} from 'lucide-react';
+import {
+  emptyArchive,
+  getAllFolders,
+  getAllNotes,
+  permanentlyDeleteNote,
+  purgeExpiredArchivedNotes,
+  restoreNote,
+  saveFolder,
+  saveNote,
+  seedInitialDataIfEmpty,
+  softDeleteFolder,
+  softDeleteNote,
+} from './db/indexedDb';
+import { deleteRemoteNotes, syncWithSupabase } from './services/syncService';
+import type { Folder, FolderFilter, MobileTab, Note, SyncStatus } from './types/note';
+import {
+  computeWordCountAndReadingTime,
+  formatArchiveRemaining,
+  formatRelativeTime,
+  generateId,
+  stripHtml,
+} from './utils/text';
+import { Sidebar } from './components/Sidebar/Sidebar';
+import { RichTextEditor } from './components/Editor/RichTextEditor';
+import { CommandPalette } from './components/CommandPalette/CommandPalette';
+import { FolderModal } from './components/Folders/FolderModal';
+import { FolderGrid } from './components/Mobile/FolderGrid';
+import { BottomNav } from './components/Mobile/BottomNav';
+import { NoteCard } from './components/Notes/NoteCard';
+
+export function App() {
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [archivedNotes, setArchivedNotes] = useState<Note[]>([]);
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
+  const [activeFilter, setActiveFilter] = useState<FolderFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+
+  // Mobile stack navigation
+  const [mobileTab, setMobileTab] = useState<MobileTab>('notes');
+  const [mobileEditorOpen, setMobileEditorOpen] = useState(false);
+
+  // Folder modal
+  const [folderModal, setFolderModal] = useState<{
+    open: boolean;
+    editing?: Folder;
+  }>({ open: false });
+
+  // Undo delete toast
+  const [undoToast, setUndoToast] = useState<{
+    noteId: string;
+    title: string;
+  } | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+
+  // Tag input state
+  const [tagInput, setTagInput] = useState('');
+
+  const syncTimeoutRef = useRef<number | null>(null);
+  const saveTimeoutRef = useRef<number | null>(null);
+  const pendingNoteRef = useRef<Note | null>(null);
+
+  const flushPendingSave = useCallback(async () => {
+    if (saveTimeoutRef.current) {
+      window.clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = null;
+    }
+    const pending = pendingNoteRef.current;
+    if (pending) {
+      pendingNoteRef.current = null;
+      await saveNote(pending);
+    }
+  }, []);
+
+  const reloadFromDb = useCallback(async () => {
+    const [allNotes, loadedFolders] = await Promise.all([
+      getAllNotes(true),
+      getAllFolders(false),
+    ]);
+    const loadedNotes = allNotes.filter((n) => !n.deleted);
+    const loadedArchived = allNotes
+      .filter((n) => n.deleted)
+      .sort((a, b) => (b.deletedAt ?? b.updatedAt) - (a.deletedAt ?? a.updatedAt));
+    setNotes(loadedNotes);
+    setArchivedNotes(loadedArchived);
+    setFolders(loadedFolders);
+    return { loadedNotes, loadedArchived, loadedFolders };
+  }, []);
+
+  const triggerSync = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setSyncStatus('offline');
+      return;
+    }
+    setSyncStatus('syncing');
+    const result = await syncWithSupabase();
+    setSyncStatus(result.status);
+    if (result.status === 'synced') {
+      await reloadFromDb();
+    }
+  }, [reloadFromDb]);
+
+  const scheduleBackgroundSync = useCallback(() => {
+    if (syncTimeoutRef.current) {
+      window.clearTimeout(syncTimeoutRef.current);
+    }
+    syncTimeoutRef.current = window.setTimeout(() => {
+      triggerSync();
+    }, 1500);
+  }, [triggerSync]);
+
+  // Initial load from IndexedDB + 7-day archive purge + background sync
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      await seedInitialDataIfEmpty();
+      const expiredIds = await purgeExpiredArchivedNotes();
+      if (expiredIds.length > 0) {
+        void deleteRemoteNotes(expiredIds);
+      }
+      const { loadedNotes } = await reloadFromDb();
+      if (mounted && loadedNotes.length > 0) {
+        setActiveNoteId((prev) => prev ?? loadedNotes[0].id);
+      }
+      triggerSync();
+    })();
+
+    const purgeInterval = window.setInterval(() => {
+      void (async () => {
+        const expiredIds = await purgeExpiredArchivedNotes();
+        if (expiredIds.length > 0) {
+          void deleteRemoteNotes(expiredIds);
+          await reloadFromDb();
+        }
+      })();
+    }, 60 * 60 * 1000);
+
+    const handleOnline = () => triggerSync();
+    const handleOffline = () => setSyncStatus('offline');
+    const handlePageHide = () => {
+      void flushPendingSave();
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('pagehide', handlePageHide);
+
+    return () => {
+      mounted = false;
+      window.clearInterval(purgeInterval);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('pagehide', handlePageHide);
+      void flushPendingSave();
+    };
+  }, [reloadFromDb, triggerSync, flushPendingSave]);
+
+  // Global shortcuts: Ctrl/Cmd + K for Command Palette, Escape to exit Fullscreen
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsPaletteOpen((prev) => !prev);
+      } else if (e.key === 'Escape' && isFullscreen && !isPaletteOpen && !folderModal.open) {
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isFullscreen, isPaletteOpen, folderModal.open]);
+
+  const noteSearchIndex = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const n of notes) {
+      map.set(n.id, stripHtml(n.content).toLowerCase());
+    }
+    for (const n of archivedNotes) {
+      map.set(n.id, stripHtml(n.content).toLowerCase());
+    }
+    return map;
+  }, [notes, archivedNotes]);
+
+  const filteredNotes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const source = activeFilter === 'archive' ? archivedNotes : notes;
+    return source.filter((n) => {
+      if (activeFilter === 'unfiled' && n.folderId !== null) return false;
+      if (
+        activeFilter !== 'all' &&
+        activeFilter !== 'unfiled' &&
+        activeFilter !== 'archive' &&
+        n.folderId !== activeFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      const titleMatch = n.title.toLowerCase().includes(q);
+      const contentMatch = (noteSearchIndex.get(n.id) || '').includes(q);
+      const tagMatch = n.tags.some((t) => t.toLowerCase().includes(q));
+      return titleMatch || contentMatch || tagMatch;
+    });
+  }, [notes, archivedNotes, activeFilter, searchQuery, noteSearchIndex]);
+
+  const activeNote = useMemo(
+    () =>
+      notes.find((n) => n.id === activeNoteId) ||
+      archivedNotes.find((n) => n.id === activeNoteId) ||
+      null,
+    [notes, archivedNotes, activeNoteId]
+  );
+
+  const folderMap = useMemo(
+    () => new Map(folders.map((f) => [f.id, f])),
+    [folders]
+  );
+
+  const handleSelectNote = useCallback(
+    async (id: string) => {
+      await flushPendingSave();
+      setActiveNoteId(id);
+    },
+    [flushPendingSave]
+  );
+
+  const handleCreateNote = useCallback(async () => {
+    await flushPendingSave();
+    const now = Date.now();
+    const folderId =
+      activeFilter !== 'all' && activeFilter !== 'unfiled' && activeFilter !== 'archive'
+        ? activeFilter
+        : null;
+    if (activeFilter === 'archive') {
+      setActiveFilter('all');
+    }
+    const newNote: Note = {
+      id: generateId(),
+      title: '',
+      content: '',
+      folderId,
+      pinned: false,
+      tags: [],
+      wordCount: 0,
+      readingTime: 0,
+      updatedAt: now,
+      synced: false,
+      deleted: false,
+    };
+    await saveNote(newNote);
+    await reloadFromDb();
+    setActiveNoteId(newNote.id);
+    setMobileEditorOpen(true);
+    scheduleBackgroundSync();
+  }, [activeFilter, flushPendingSave, reloadFromDb, scheduleBackgroundSync]);
+
+  const handleUpdateActiveNote = useCallback(
+    (patch: Partial<Note>, plainText?: string) => {
+      if (!activeNote) return;
+      const updatedContent = patch.content !== undefined ? patch.content : activeNote.content;
+      const metrics =
+        plainText !== undefined
+          ? computeWordCountAndReadingTime(plainText, true)
+          : patch.content !== undefined
+            ? computeWordCountAndReadingTime(updatedContent)
+            : { wordCount: activeNote.wordCount, readingTime: activeNote.readingTime };
+
+      const updated: Note = {
+        ...activeNote,
+        ...patch,
+        ...metrics,
+        updatedAt: Date.now(),
+        synced: false,
+      };
+
+      // Optimistic state update
+      setNotes((prev) => {
+        const next = prev.map((n) => (n.id === updated.id ? updated : n));
+        return next.sort((a, b) => {
+          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+          return b.updatedAt - a.updatedAt;
+        });
+      });
+
+      // Debounce IndexedDB writes while keeping pending note ready to flush
+      pendingNoteRef.current = updated;
+      if (saveTimeoutRef.current) {
+        window.clearTimeout(saveTimeoutRef.current);
+      }
+      saveTimeoutRef.current = window.setTimeout(() => {
+        void flushPendingSave();
+      }, 350);
+
+      scheduleBackgroundSync();
+    },
+    [activeNote, flushPendingSave, scheduleBackgroundSync]
+  );
+
+  const handleDeleteNote = useCallback(
+    async (id: string) => {
+      if (pendingNoteRef.current?.id === id) {
+        if (saveTimeoutRef.current) window.clearTimeout(saveTimeoutRef.current);
+        pendingNoteRef.current = null;
+      } else {
+        await flushPendingSave();
+      }
+      const target = notes.find((n) => n.id === id);
+      await softDeleteNote(id);
+      const { loadedNotes } = await reloadFromDb();
+
+      if (activeNoteId === id) {
+        setActiveNoteId(loadedNotes[0]?.id ?? null);
+        setMobileEditorOpen(false);
+      }
+
+      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+      setUndoToast({
+        noteId: id,
+        title: target?.title || 'Untitled Note',
+      });
+      undoTimerRef.current = window.setTimeout(() => {
+        setUndoToast(null);
+      }, 5000);
+
+      scheduleBackgroundSync();
+    },
+    [notes, activeNoteId, flushPendingSave, reloadFromDb, scheduleBackgroundSync]
+  );
+
+  const handleUndoDelete = useCallback(async () => {
+    if (!undoToast) return;
+    await restoreNote(undoToast.noteId);
+    await reloadFromDb();
+    setActiveNoteId(undoToast.noteId);
+    setUndoToast(null);
+    scheduleBackgroundSync();
+  }, [undoToast, reloadFromDb, scheduleBackgroundSync]);
+
+  const handleRestoreNote = useCallback(
+    async (id: string) => {
+      await restoreNote(id);
+      await reloadFromDb();
+      setActiveNoteId(id);
+      if (undoToast?.noteId === id) {
+        setUndoToast(null);
+      }
+      scheduleBackgroundSync();
+    },
+    [reloadFromDb, undoToast, scheduleBackgroundSync]
+  );
+
+  const handlePermanentDeleteNote = useCallback(
+    async (id: string) => {
+      await permanentlyDeleteNote(id);
+      void deleteRemoteNotes([id]);
+      const { loadedNotes, loadedArchived } = await reloadFromDb();
+      if (activeNoteId === id) {
+        const nextId =
+          activeFilter === 'archive'
+            ? (loadedArchived[0]?.id ?? null)
+            : (loadedNotes[0]?.id ?? null);
+        setActiveNoteId(nextId);
+        setMobileEditorOpen(false);
+      }
+    },
+    [activeNoteId, activeFilter, reloadFromDb]
+  );
+
+  const handleEmptyArchive = useCallback(async () => {
+    const deletedIds = await emptyArchive();
+    if (deletedIds.length > 0) {
+      void deleteRemoteNotes(deletedIds);
+    }
+    const { loadedNotes } = await reloadFromDb();
+    if (activeNoteId && deletedIds.includes(activeNoteId)) {
+      setActiveNoteId(loadedNotes[0]?.id ?? null);
+      setMobileEditorOpen(false);
+    }
+  }, [activeNoteId, reloadFromDb]);
+
+  const handleTogglePin = useCallback(
+    async (id: string, e: React.MouseEvent) => {
+      e.stopPropagation();
+      const target = notes.find((n) => n.id === id);
+      if (!target) return;
+      await saveNote({
+        ...target,
+        pinned: !target.pinned,
+        updatedAt: Date.now(),
+        synced: false,
+      });
+      await reloadFromDb();
+      scheduleBackgroundSync();
+    },
+    [notes, reloadFromDb, scheduleBackgroundSync]
+  );
+
+  const handleSaveFolder = async (name: string, color: string) => {
+    const now = Date.now();
+    if (folderModal.editing) {
+      await saveFolder({
+        ...folderModal.editing,
+        name,
+        color,
+        updatedAt: now,
+        synced: false,
+      });
+    } else {
+      await saveFolder({
+        id: generateId(),
+        name,
+        color,
+        updatedAt: now,
+        synced: false,
+        deleted: false,
+      });
+    }
+    setFolderModal({ open: false });
+    await reloadFromDb();
+    scheduleBackgroundSync();
+  };
+
+  const handleDeleteFolder = async (id: string) => {
+    await softDeleteFolder(id);
+    if (activeFilter === id) setActiveFilter('all');
+    await reloadFromDb();
+    scheduleBackgroundSync();
+  };
+
+  const handleAddTag = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && tagInput.trim() && activeNote) {
+      e.preventDefault();
+      const clean = tagInput.trim().replace(/^#/, '');
+      if (!activeNote.tags.includes(clean)) {
+        handleUpdateActiveNote({ tags: [...activeNote.tags, clean] });
+      }
+      setTagInput('');
+    }
+  };
+
+  const handleRemoveTag = (tag: string) => {
+    if (!activeNote) return;
+    handleUpdateActiveNote({
+      tags: activeNote.tags.filter((t) => t !== tag),
+    });
+  };
+
+  return (
+    <div className="h-dvh w-full overflow-hidden flex book-paper-bg text-[var(--text-primary)]">
+      {/* Desktop Sidebar */}
+      {!isFullscreen && !sidebarCollapsed && (
+        <div className="hidden md:flex h-full">
+          <Sidebar
+            notes={filteredNotes}
+            folders={folders}
+            archivedCount={archivedNotes.length}
+            activeNoteId={activeNoteId}
+            activeFilter={activeFilter}
+            searchQuery={searchQuery}
+            syncStatus={syncStatus}
+            onSelectNote={handleSelectNote}
+            onCreateNote={handleCreateNote}
+            onDeleteNote={handleDeleteNote}
+            onRestoreNote={handleRestoreNote}
+            onPermanentDeleteNote={handlePermanentDeleteNote}
+            onEmptyArchive={handleEmptyArchive}
+            onTogglePin={handleTogglePin}
+            onChangeFilter={setActiveFilter}
+            onSearchChange={setSearchQuery}
+            onCollapse={() => setSidebarCollapsed(true)}
+            onOpenCommandPalette={() => setIsPaletteOpen(true)}
+            onCreateFolder={() => setFolderModal({ open: true })}
+            onEditFolder={(folder) => setFolderModal({ open: true, editing: folder })}
+            onDeleteFolder={handleDeleteFolder}
+            onTriggerSync={triggerSync}
+          />
+        </div>
+      )}
+
+      {/* Mobile Stack Navigation (List / Folders / Search) */}
+      {!mobileEditorOpen && (
+        <div className="flex md:hidden flex-col flex-1 min-w-0 h-full pb-[calc(4.25rem+env(safe-area-inset-bottom))]">
+          <header className="px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/80 flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              <span
+                className="text-lg font-bold tracking-tight"
+                style={{ fontFamily: 'var(--font-serif)' }}
+              >
+                Folio
+              </span>
+              <button
+                type="button"
+                onClick={triggerSync}
+                title={`Sync status: ${syncStatus}`}
+                className="p-1.5 rounded-lg hover:bg-[var(--bg-tertiary)] cursor-pointer"
+              >
+                {syncStatus === 'syncing' ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--accent-strong)]" />
+                ) : syncStatus === 'offline' ? (
+                  <CloudOff className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                ) : (
+                  <Cloud
+                    className={`w-3.5 h-3.5 ${
+                      syncStatus === 'synced'
+                        ? 'text-emerald-700'
+                        : syncStatus === 'error'
+                          ? 'text-red-600'
+                          : 'text-[var(--text-muted)]'
+                    }`}
+                  />
+                )}
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setIsPaletteOpen(true)}
+                className="p-2 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] cursor-pointer"
+                title="Command Palette"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+            </div>
+          </header>
+
+          <div className="flex-1 overflow-y-auto">
+            {mobileTab === 'folders' ? (
+              <FolderGrid
+                folders={folders}
+                notes={notes}
+                archivedCount={archivedNotes.length}
+                activeFilter={activeFilter}
+                onSelectFilter={(filter) => {
+                  setActiveFilter(filter);
+                  setMobileTab('notes');
+                }}
+                onCreateFolder={() => setFolderModal({ open: true })}
+                onEditFolder={(folder) => setFolderModal({ open: true, editing: folder })}
+                onDeleteFolder={handleDeleteFolder}
+              />
+            ) : (
+              <div className="p-3 space-y-3">
+                {mobileTab === 'search' && (
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)]">
+                    <Search className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                    <input
+                      type="text"
+                      autoFocus
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search titles, content, tags…"
+                      className="w-full bg-transparent text-base md:text-sm outline-none"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        className="p-1 text-[var(--text-muted)]"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {activeFilter !== 'all' && mobileTab === 'notes' && (
+                  <div className="flex items-center justify-between px-1 text-xs text-[var(--text-muted)]">
+                    <span>
+                      Filtered by:{' '}
+                      <strong className="text-[var(--text-primary)]">
+                        {activeFilter === 'unfiled'
+                          ? 'Unfiled'
+                          : activeFilter === 'archive'
+                            ? 'Archive (7-day retention)'
+                            : folderMap.get(activeFilter)?.name || 'Folder'}
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveFilter('all')}
+                      className="text-[var(--accent-strong)] font-medium"
+                    >
+                      Show All
+                    </button>
+                  </div>
+                )}
+
+                {filteredNotes.length === 0 ? (
+                  <div className="py-16 text-center text-sm text-[var(--text-muted)]">
+                    {activeFilter === 'archive'
+                      ? 'Archive is empty.'
+                      : 'No notes found. Tap + to create one.'}
+                  </div>
+                ) : (
+                  filteredNotes.map((note) => (
+                    <NoteCard
+                      key={note.id}
+                      note={note}
+                      folder={note.folderId ? folderMap.get(note.folderId) : undefined}
+                      isActive={note.id === activeNoteId}
+                      isArchived={activeFilter === 'archive'}
+                      searchQuery={searchQuery}
+                      onSelect={(id) => {
+                        void handleSelectNote(id);
+                        setMobileEditorOpen(true);
+                      }}
+                      onTogglePin={handleTogglePin}
+                      onRestore={(id) => void handleRestoreNote(id)}
+                      onDelete={
+                        activeFilter === 'archive'
+                          ? handlePermanentDeleteNote
+                          : handleDeleteNote
+                      }
+                    />
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+
+          <BottomNav
+            activeTab={mobileTab}
+            onChangeTab={setMobileTab}
+            onNewNote={handleCreateNote}
+          />
+        </div>
+      )}
+
+      {/* Main Editor Pane */}
+      <main
+        className={`flex-1 flex flex-col min-w-0 h-full ${
+          mobileEditorOpen ? 'flex' : 'hidden md:flex'
+        }`}
+      >
+        {activeNote ? (
+          <>
+            {/* Top Note Header */}
+            {!isFullscreen && (
+              <div className="px-4 sm:px-6 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 border-b border-[var(--border-color)] flex items-center justify-between gap-3 bg-[var(--bg-primary)]/70 backdrop-blur-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  {sidebarCollapsed && (
+                    <button
+                      type="button"
+                      onClick={() => setSidebarCollapsed(false)}
+                      className="hidden md:inline-flex p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] cursor-pointer"
+                      title="Expand Sidebar"
+                    >
+                      <PanelLeftOpen className="w-4 h-4" />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsFullscreen(false);
+                      setMobileEditorOpen(false);
+                    }}
+                    className="md:hidden p-2 -ml-1.5 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] cursor-pointer"
+                    title="Back to Notes"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+
+                  {/* Folder selector */}
+                  <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] min-w-0">
+                    <FolderIcon className="w-3.5 h-3.5 shrink-0" />
+                    <select
+                      value={activeNote.folderId || ''}
+                      disabled={activeNote.deleted}
+                      onChange={(e) =>
+                        handleUpdateActiveNote({
+                          folderId: e.target.value || null,
+                        })
+                      }
+                      className="bg-transparent text-xs font-medium text-[var(--text-secondary)] outline-none cursor-pointer disabled:cursor-default disabled:opacity-70 max-w-[160px] sm:max-w-xs truncate"
+                    >
+                      <option value="">Unfiled</option>
+                      {folders.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  {activeNote.deleted ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleRestoreNote(activeNote.id)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--accent)] text-white hover:opacity-90 cursor-pointer"
+                        title="Restore note"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Restore</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handlePermanentDeleteNote(activeNote.id)}
+                        className="p-2 md:p-1.5 rounded-lg text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+                        title="Delete permanently"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleUpdateActiveNote({ pinned: !activeNote.pinned })
+                        }
+                        className={`p-2 md:p-1.5 rounded-lg transition-colors cursor-pointer ${
+                          activeNote.pinned
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]'
+                            : 'text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)]'
+                        }`}
+                        title={activeNote.pinned ? 'Unpin note' : 'Pin note'}
+                      >
+                        <Pin
+                          className={`w-4 h-4 ${activeNote.pinned ? 'fill-current' : ''}`}
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteNote(activeNote.id)}
+                        className="p-2 md:p-1.5 rounded-lg text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+                        title="Move to Archive"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Archive Notice Banner */}
+            {!isFullscreen && activeNote.deleted && (
+              <div className="px-4 sm:px-6 py-2 border-b border-[var(--border-color)] bg-amber-500/10 text-xs text-[var(--text-secondary)] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Archive className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                  <span className="truncate">
+                    This note is in the Archive ·{' '}
+                    <strong>
+                      {formatArchiveRemaining(activeNote.deletedAt ?? activeNote.updatedAt)}
+                    </strong>{' '}
+                    before permanent deletion
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Title & Tags (read-only title in fullscreen) */}
+            {isFullscreen ? (
+              activeNote.title && (
+                <div className="px-4 sm:px-10 pt-8 pb-1 max-w-3xl w-full mx-auto">
+                  <h1
+                    style={{ fontFamily: 'var(--font-serif)' }}
+                    className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]"
+                  >
+                    {activeNote.title}
+                  </h1>
+                </div>
+              )
+            ) : (
+              <div className="px-4 sm:px-10 pt-4 sm:pt-5 pb-2 max-w-3xl w-full mx-auto">
+                <input
+                  type="text"
+                  value={activeNote.title}
+                  readOnly={activeNote.deleted}
+                  onChange={(e) =>
+                    handleUpdateActiveNote({ title: e.target.value })
+                  }
+                  placeholder="Note title…"
+                  style={{ fontFamily: 'var(--font-serif)' }}
+                  className="w-full bg-transparent text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/50 outline-none"
+                />
+
+                <div className="mt-2.5 flex items-center gap-1.5 flex-wrap">
+                  <Tag className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                  {activeNote.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-secondary)]"
+                    >
+                      #{tag}
+                      {!activeNote.deleted && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveTag(tag)}
+                          className="hover:text-red-500 cursor-pointer"
+                        >
+                          <X className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                  {!activeNote.deleted && (
+                    <input
+                      type="text"
+                      value={tagInput}
+                      onChange={(e) => setTagInput(e.target.value)}
+                      onKeyDown={handleAddTag}
+                      placeholder="Add tag…"
+                      className="bg-transparent text-sm md:text-xs text-[var(--text-secondary)] placeholder:text-[var(--text-muted)]/60 outline-none min-w-[6rem] flex-1 max-w-[10rem]"
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TipTap Rich Text Editor */}
+            <RichTextEditor
+              note={activeNote}
+              isFullscreen={isFullscreen}
+              readOnly={activeNote.deleted}
+              onToggleFullscreen={() => setIsFullscreen((f) => !f)}
+              onChangeContent={(html, plainText) =>
+                handleUpdateActiveNote({ content: html }, plainText)
+              }
+            />
+
+            {/* Live Word Count & Reading Time Footer */}
+            {!isFullscreen && (
+              <footer className="px-4 sm:px-5 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] border-t border-[var(--border-color)] bg-[var(--bg-secondary)]/60 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                <div className="flex items-center gap-3">
+                  <span>{activeNote.wordCount} words</span>
+                  <span>
+                    {activeNote.readingTime > 0
+                      ? `${activeNote.readingTime} min read`
+                      : '< 1 min read'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span>Updated {formatRelativeTime(activeNote.updatedAt)}</span>
+                  <span className="hidden sm:inline">
+                    {activeNote.synced ? 'Synced' : 'Saved locally'}
+                  </span>
+                </div>
+              </footer>
+            )}
+          </>
+        ) : (
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+            <p
+              className="text-xl font-semibold text-[var(--text-primary)] mb-2"
+              style={{ fontFamily: 'var(--font-serif)' }}
+            >
+              No note selected
+            </p>
+            <p className="text-sm text-[var(--text-muted)] mb-5 max-w-sm">
+              Choose a note from the sidebar or create a new one to start writing.
+            </p>
+            <button
+              type="button"
+              onClick={handleCreateNote}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--accent)] text-white text-sm font-medium hover:opacity-90 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              New Note
+            </button>
+          </div>
+        )}
+      </main>
+
+      {/* Command Palette (Ctrl/Cmd + K) */}
+      <CommandPalette
+        isOpen={isPaletteOpen}
+        onClose={() => setIsPaletteOpen(false)}
+        notes={notes}
+        folders={folders}
+        onSelectNote={(id) => {
+          void handleSelectNote(id);
+          setMobileEditorOpen(true);
+        }}
+        onSelectFolderFilter={(filter) => {
+          setActiveFilter(filter);
+          setMobileEditorOpen(false);
+          setMobileTab('notes');
+        }}
+        onCreateNote={handleCreateNote}
+        onTriggerSync={triggerSync}
+      />
+
+      {/* Folder Create / Rename Modal */}
+      {folderModal.open && (
+        <FolderModal
+          title={folderModal.editing ? 'Rename Folder' : 'New Folder'}
+          initialName={folderModal.editing?.name}
+          initialColor={folderModal.editing?.color}
+          onSave={handleSaveFolder}
+          onClose={() => setFolderModal({ open: false })}
+        />
+      )}
+
+      {/* Undo Delete Toast */}
+      {undoToast && (
+        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-50 flex items-center justify-between sm:justify-start gap-3 px-4 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-primary)] shadow-xl text-xs">
+          <span className="text-[var(--text-secondary)]">
+            Moved <strong>{undoToast.title}</strong> to Archive
+          </span>
+          <button
+            type="button"
+            onClick={handleUndoDelete}
+            className="inline-flex items-center gap-1 font-semibold text-[var(--accent-strong)] hover:underline cursor-pointer"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            Undo
+          </button>
+          <button
+            type="button"
+            onClick={() => setUndoToast(null)}
+            className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;

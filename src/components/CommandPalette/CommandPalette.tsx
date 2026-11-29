@@ -1,0 +1,255 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Archive,
+  FileText,
+  Folder as FolderIcon,
+  Layers,
+  Plus,
+  Search,
+  RefreshCw,
+} from 'lucide-react';
+import type { Folder, FolderFilter, Note } from '../../types/note';
+import { stripHtml } from '../../utils/text';
+
+interface CommandPaletteProps {
+  isOpen: boolean;
+  onClose: () => void;
+  notes: Note[];
+  folders: Folder[];
+  onSelectNote: (id: string) => void;
+  onSelectFolderFilter: (filter: FolderFilter) => void;
+  onCreateNote: () => void;
+  onTriggerSync: () => void;
+}
+
+interface PaletteItem {
+  id: string;
+  group: 'Actions' | 'Folders' | 'Notes';
+  label: string;
+  sublabel?: string;
+  icon: React.ReactNode;
+  onSelect: () => void;
+}
+
+const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
+  onClose,
+  notes,
+  folders,
+  onSelectNote,
+  onSelectFolderFilter,
+  onCreateNote,
+  onTriggerSync,
+}) => {
+  const [query, setQuery] = useState('');
+  const [selectedIndex, setSelectedIndex] = useState(0);
+
+  const items = useMemo<PaletteItem[]>(() => {
+    const q = query.trim().toLowerCase();
+    const list: PaletteItem[] = [];
+
+    const actions: PaletteItem[] = [
+      {
+        id: 'action-new-note',
+        group: 'Actions',
+        label: 'Create New Note',
+        sublabel: 'Start a fresh note',
+        icon: <Plus className="w-4 h-4 text-[var(--accent-strong)]" />,
+        onSelect: () => {
+          onCreateNote();
+          onClose();
+        },
+      },
+      {
+        id: 'action-sync',
+        group: 'Actions',
+        label: 'Sync Notes Now',
+        sublabel: 'Push offline edits & pull remote updates',
+        icon: <RefreshCw className="w-4 h-4 text-[var(--text-muted)]" />,
+        onSelect: () => {
+          onTriggerSync();
+          onClose();
+        },
+      },
+    ];
+
+    for (const act of actions) {
+      if (!q || act.label.toLowerCase().includes(q) || (act.sublabel || '').toLowerCase().includes(q)) {
+        list.push(act);
+      }
+    }
+
+    const folderItems: PaletteItem[] = [
+      {
+        id: 'folder-all',
+        group: 'Folders',
+        label: 'Filter: All Notes',
+        icon: <Layers className="w-4 h-4 text-[var(--accent-strong)]" />,
+        onSelect: () => {
+          onSelectFolderFilter('all');
+          onClose();
+        },
+      },
+      {
+        id: 'folder-unfiled',
+        group: 'Folders',
+        label: 'Filter: Unfiled Notes',
+        icon: <FolderIcon className="w-4 h-4 text-[var(--text-muted)]" />,
+        onSelect: () => {
+          onSelectFolderFilter('unfiled');
+          onClose();
+        },
+      },
+      {
+        id: 'folder-archive',
+        group: 'Folders',
+        label: 'Filter: Archive (Deleted Notes)',
+        icon: <Archive className="w-4 h-4 text-[var(--text-muted)]" />,
+        onSelect: () => {
+          onSelectFolderFilter('archive');
+          onClose();
+        },
+      },
+      ...folders.map((f) => ({
+        id: `folder-${f.id}`,
+        group: 'Folders' as const,
+        label: `Folder: ${f.name}`,
+        icon: <FolderIcon className="w-4 h-4" style={{ color: f.color }} />,
+        onSelect: () => {
+          onSelectFolderFilter(f.id);
+          onClose();
+        },
+      })),
+    ];
+
+    for (const fi of folderItems) {
+      if (!q || fi.label.toLowerCase().includes(q)) {
+        list.push(fi);
+      }
+    }
+
+    for (const n of notes) {
+      const title = n.title || 'Untitled Note';
+      const plain = stripHtml(n.content);
+      if (
+        !q ||
+        title.toLowerCase().includes(q) ||
+        plain.toLowerCase().includes(q)
+      ) {
+        list.push({
+          id: `note-${n.id}`,
+          group: 'Notes',
+          label: title,
+          sublabel: plain.slice(0, 70) || 'Empty note',
+          icon: <FileText className="w-4 h-4 text-[var(--text-muted)]" />,
+          onSelect: () => {
+            onSelectNote(n.id);
+            onClose();
+          },
+        });
+      }
+    }
+
+    return list.slice(0, 25);
+  }, [
+    query,
+    notes,
+    folders,
+    onCreateNote,
+    onTriggerSync,
+    onSelectFolderFilter,
+    onSelectNote,
+    onClose,
+  ]);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onClose();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelectedIndex((i) => (items.length ? (i + 1) % items.length : 0));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelectedIndex((i) =>
+        items.length ? (i - 1 + items.length) % items.length : 0
+      );
+    } else if (e.key === 'Enter' && items[selectedIndex]) {
+      e.preventDefault();
+      items[selectedIndex].onSelect();
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[14vh] bg-black/50 backdrop-blur-xs p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg rounded-2xl border border-[var(--border-color)] bg-[var(--bg-primary)] shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={handleKeyDown}
+      >
+        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[var(--border-color)]">
+          <Search className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+          <input
+            type="text"
+            autoFocus
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelectedIndex(0);
+            }}
+            placeholder="Search notes, folders, or commands…"
+            className="w-full bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
+          />
+          <kbd className="text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-color)] text-[var(--text-muted)]">
+            ESC
+          </kbd>
+        </div>
+
+        <div className="max-h-80 overflow-y-auto p-2 space-y-1">
+          {items.length === 0 ? (
+            <div className="py-8 text-center text-xs text-[var(--text-muted)]">
+              No matching notes or commands.
+            </div>
+          ) : (
+            items.map((item, idx) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={item.onSelect}
+                onMouseEnter={() => setSelectedIndex(idx)}
+                className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left transition-colors cursor-pointer ${
+                  idx === selectedIndex
+                    ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]'
+                }`}
+              >
+                <span className="shrink-0">{item.icon}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium truncate">{item.label}</div>
+                  {item.sublabel && (
+                    <div className="text-xs text-[var(--text-muted)] truncate">
+                      {item.sublabel}
+                    </div>
+                  )}
+                </div>
+                <span className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] shrink-0">
+                  {item.group}
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const CommandPalette: React.FC<CommandPaletteProps> = ({
+  isOpen,
+  ...props
+}) => {
+  if (!isOpen) return null;
+  return <CommandPaletteInner {...props} />;
+};

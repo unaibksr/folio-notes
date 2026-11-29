@@ -1,0 +1,188 @@
+import React, { memo, useMemo, useRef, useState } from 'react';
+import { Pin, RotateCcw, Trash2 } from 'lucide-react';
+import type { Folder, Note } from '../../types/note';
+import { formatArchiveRemaining, formatRelativeTime, stripHtml } from '../../utils/text';
+import { HighlightText } from '../Common/HighlightText';
+
+interface NoteCardProps {
+  note: Note;
+  folder?: Folder;
+  isActive: boolean;
+  isArchived?: boolean;
+  searchQuery: string;
+  onSelect: (id: string) => void;
+  onTogglePin: (id: string, e: React.MouseEvent) => void;
+  onRestore?: (id: string, e: React.MouseEvent) => void;
+  onDelete: (id: string) => void;
+}
+
+export const NoteCard: React.FC<NoteCardProps> = memo(({
+  note,
+  folder,
+  isActive,
+  isArchived = false,
+  searchQuery,
+  onSelect,
+  onTogglePin,
+  onRestore,
+  onDelete,
+}) => {
+  const [offsetX, setOffsetX] = useState(0);
+  const startXRef = useRef<number | null>(null);
+  const startYRef = useRef<number | null>(null);
+  const swipingRef = useRef(false);
+  const verticalScrollRef = useRef(false);
+
+  const plainSnippet = useMemo(
+    () => stripHtml(note.content).slice(0, 140) || 'Empty note',
+    [note.content]
+  );
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (isArchived) return;
+    startXRef.current = e.touches[0].clientX;
+    startYRef.current = e.touches[0].clientY;
+    swipingRef.current = false;
+    verticalScrollRef.current = false;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (startXRef.current === null || startYRef.current === null || verticalScrollRef.current) return;
+    const dx = e.touches[0].clientX - startXRef.current;
+    const dy = e.touches[0].clientY - startYRef.current;
+    if (!swipingRef.current && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 8) {
+      verticalScrollRef.current = true;
+      setOffsetX(0);
+      return;
+    }
+    if (dx < -12 && Math.abs(dx) > Math.abs(dy)) {
+      swipingRef.current = true;
+      setOffsetX(Math.max(dx, -110));
+    } else if (dx > 0 && offsetX < 0) {
+      setOffsetX(Math.min(0, offsetX + dx));
+    }
+  };
+
+  const handleTouchEnd = () => {
+    if (offsetX < -72) {
+      onDelete(note.id);
+    }
+    setOffsetX(0);
+    startXRef.current = null;
+    startYRef.current = null;
+    verticalScrollRef.current = false;
+  };
+
+  return (
+    <div className="relative overflow-hidden rounded-xl">
+      {/* Swipe-left delete backdrop */}
+      {offsetX < 0 && (
+        <div className="absolute inset-0 bg-red-600/90 flex items-center justify-end pr-5 text-white rounded-xl">
+          <div className="flex items-center gap-1.5 text-xs font-medium">
+            <Trash2 className="w-4 h-4" />
+            <span>Delete</span>
+          </div>
+        </div>
+      )}
+
+      {/* Card foreground */}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => {
+          if (!swipingRef.current) onSelect(note.id);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onSelect(note.id);
+          }
+        }}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        style={{
+          transform: `translateX(${offsetX}px)`,
+          transition: startXRef.current === null ? 'transform 180ms ease' : 'none',
+        }}
+        className={`group relative w-full text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+          isActive
+            ? 'bg-[var(--bg-primary)] border-[var(--accent)] shadow-sm'
+            : 'bg-[var(--bg-secondary)]/65 hover:bg-[var(--bg-secondary)] border-[var(--border-color)]/70'
+        }`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="font-semibold text-sm text-[var(--text-primary)] line-clamp-1 leading-snug">
+            <HighlightText
+              text={note.title || 'Untitled Note'}
+              query={searchQuery}
+            />
+          </h3>
+          <div className="flex items-center gap-0.5 shrink-0">
+            {isArchived ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRestore?.(note.id, e);
+                }}
+                className="p-1.5 sm:p-1 rounded-md text-[var(--text-muted)] opacity-85 sm:opacity-70 sm:group-hover:opacity-100 hover:text-[var(--accent-strong)] transition-opacity cursor-pointer"
+                title="Restore note"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={(e) => onTogglePin(note.id, e)}
+                className={`p-1.5 sm:p-1 rounded-md transition-opacity cursor-pointer ${
+                  note.pinned
+                    ? 'text-[var(--accent-strong)] opacity-100'
+                    : 'text-[var(--text-muted)] opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:text-[var(--text-primary)]'
+                }`}
+                title={note.pinned ? 'Unpin note' : 'Pin note'}
+              >
+                <Pin className={`w-3.5 h-3.5 ${note.pinned ? 'fill-current' : ''}`} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete(note.id);
+              }}
+              className="p-1.5 sm:p-1 rounded-md text-[var(--text-muted)] opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:text-red-500 transition-opacity cursor-pointer inline-flex"
+              title={isArchived ? 'Delete permanently' : 'Delete note'}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <p className="mt-1 text-xs text-[var(--text-muted)] line-clamp-2 leading-relaxed">
+          <HighlightText text={plainSnippet} query={searchQuery} />
+        </p>
+
+        <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {folder && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--bg-tertiary)] text-[var(--text-secondary)] truncate max-w-[110px]">
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: folder.color }}
+                />
+                <span className="truncate">{folder.name}</span>
+              </span>
+            )}
+            {note.wordCount > 0 && <span>{note.wordCount}w</span>}
+          </div>
+          <span className="shrink-0">
+            {isArchived
+              ? formatArchiveRemaining(note.deletedAt ?? note.updatedAt)
+              : formatRelativeTime(note.updatedAt)}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+});
