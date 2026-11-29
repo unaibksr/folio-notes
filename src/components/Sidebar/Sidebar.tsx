@@ -86,9 +86,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <Cloud
         className={`w-3.5 h-3.5 ${
           syncStatus === 'synced'
-            ? 'text-emerald-700'
+            ? 'text-emerald-700 dark:text-emerald-400'
             : syncStatus === 'error'
-              ? 'text-red-600'
+              ? 'text-red-600 dark:text-red-400'
               : 'text-[var(--text-muted)]'
         }`}
       />
@@ -283,7 +283,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={onEmptyArchive}
-                className="font-medium text-red-600 hover:underline shrink-0 cursor-pointer"
+                className="font-medium text-red-600 dark:text-red-400 hover:underline shrink-0 cursor-pointer"
               >
                 Empty
               </button>

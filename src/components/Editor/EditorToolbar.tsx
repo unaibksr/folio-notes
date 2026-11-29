@@ -426,7 +426,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                       className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md ${btnIdle}`}
                     >
                       {copiedMd ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
@@ -506,7 +506,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
           <button
             type="button"
             onClick={() => editor.chain().focus().deleteTable().run()}
-            className="ml-auto px-2 py-1 md:py-0.5 shrink-0 rounded text-red-600 hover:bg-red-500/10 font-medium cursor-pointer"
+            className="ml-auto px-2 py-1 md:py-0.5 shrink-0 rounded text-red-600 dark:text-red-400 hover:bg-red-500/10 font-medium cursor-pointer"
           >
             Delete Table
           </button>

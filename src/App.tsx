@@ -5,12 +5,14 @@ import {
   Cloud,
   CloudOff,
   Folder as FolderIcon,
+  Moon,
   PanelLeftOpen,
   Pin,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
+  Sun,
   Tag,
   Trash2,
   Undo2,
@@ -54,6 +56,15 @@ import {
 } from './components/Common/FontSizeControls';
 
 const FONT_SCALE_STORAGE_KEY = 'folio-font-scale';
+const THEME_STORAGE_KEY = 'folio-theme';
+
+function loadInitialTheme(): boolean {
+  if (typeof window === 'undefined') return false;
+  const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+  if (saved === 'dark') return true;
+  if (saved === 'light') return false;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+}
 
 function loadInitialFontScale(): number {
   if (typeof window === 'undefined') return DEFAULT_FONT_SCALE;
@@ -75,6 +86,7 @@ export function App() {
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [fontScale, setFontScale] = useState<number>(loadInitialFontScale);
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(loadInitialTheme);
 
   // Mobile stack navigation
   const [mobileTab, setMobileTab] = useState<MobileTab>('notes');
@@ -193,6 +205,24 @@ export function App() {
       void flushPendingSave();
     };
   }, [reloadFromDb, triggerSync, flushPendingSave]);
+
+  // Apply dark mode class, theme-color meta, and persist to localStorage
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDarkMode);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDarkMode ? '#161411' : '#F8F1E3');
+    }
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, isDarkMode ? 'dark' : 'light');
+    } catch {
+      // Ignore storage errors
+    }
+  }, [isDarkMode]);
+
+  const handleToggleDarkMode = useCallback(() => {
+    setIsDarkMode((prev) => !prev);
+  }, []);
 
   // Apply global root font scale & persist to localStorage
   useEffect(() => {
@@ -568,9 +598,9 @@ export function App() {
                   <Cloud
                     className={`w-3.5 h-3.5 ${
                       syncStatus === 'synced'
-                        ? 'text-emerald-700'
+                        ? 'text-emerald-700 dark:text-emerald-400'
                         : syncStatus === 'error'
-                          ? 'text-red-600'
+                          ? 'text-red-600 dark:text-red-400'
                           : 'text-[var(--text-muted)]'
                     }`}
                   />
@@ -584,6 +614,14 @@ export function App() {
                 onReset={handleResetFontSize}
                 onIncrease={handleIncreaseFontSize}
               />
+              <button
+                type="button"
+                onClick={handleToggleDarkMode}
+                className="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] cursor-pointer"
+                title={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+              >
+                {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
               <button
                 type="button"
                 onClick={() => setIsPaletteOpen(true)}
@@ -763,6 +801,14 @@ export function App() {
                     onReset={handleResetFontSize}
                     onIncrease={handleIncreaseFontSize}
                   />
+                  <button
+                    type="button"
+                    onClick={handleToggleDarkMode}
+                    className="p-2 md:p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] cursor-pointer"
+                    title={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                  >
+                    {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                  </button>
                   {activeNote.deleted ? (
                     <>
                       <button
@@ -908,7 +954,7 @@ export function App() {
                   <span>{activeNote.wordCount} words</span>
                   <span>
                     {activeNote.readingTime > 0
-                      ? `${activeNote.readingTime} min read`
+                      ? `${activeNote.readingTime * 2} min read`
                       : '< 1 min read'}
                   </span>
                 </div>

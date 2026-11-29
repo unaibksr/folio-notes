@@ -1,9 +1,12 @@
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @layer base {
   :root {
-    --bg-primary: #f8f4ea;
+    color-scheme: light;
+    --bg-primary: #F8F1E3;
     --bg-secondary: #f1ebdc;
     --bg-tertiary: #e6decb;
     --text-primary: #242424;
@@ -20,6 +23,23 @@
     --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     --font-rtl: "Jameel Noori Nastaleeq", "Noto Nastaliq Urdu", "Noto Naskh Arabic", serif;
+  }
+
+  html.dark {
+    color-scheme: dark;
+    --bg-primary: #161411;
+    --bg-secondary: #1e1b17;
+    --bg-tertiary: #28241e;
+    --text-primary: #ede7dc;
+    --text-secondary: #d4ccc0;
+    --text-muted: #9e9588;
+    --accent: #b87b28;
+    --accent-strong: #e3a74f;
+    --accent-soft: rgba(227, 167, 79, 0.18);
+    --border-color: #353028;
+    --quote-bg: rgba(227, 167, 79, 0.10);
+    --label-bg: rgba(227, 167, 79, 0.16);
+    --label-color: #e3a74f;
   }
 
   html,
@@ -51,38 +71,10 @@
   scrollbar-width: none;
 }
 
-/* Eye-care warm parchment book paper with organic SVG fiber texture across the whole app */
+/* Clean solid background (no pattern/texture) */
 .book-paper-bg {
   position: relative;
   background-color: var(--bg-primary);
-  background-image:
-    radial-gradient(ellipse at 50% 12%, rgba(255, 251, 238, 0.55), transparent 68%),
-    radial-gradient(ellipse at 50% 100%, rgba(168, 134, 82, 0.11), transparent 62%),
-    repeating-linear-gradient(
-      0deg,
-      rgba(135, 83, 20, 0.018) 0px,
-      rgba(135, 83, 20, 0.018) 1px,
-      transparent 1px,
-      transparent 28px
-    ),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='paper'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.52  0 0 0 0 0.40  0 0 0 0 0.22  0 0 0 0.11 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23paper)'/%3E%3C/svg%3E");
-  background-repeat: no-repeat, no-repeat, repeat, repeat;
-  background-size: 100% 100%, 100% 100%, 100% 28px, 220px 220px;
-}
-
-/* Tactile paper grain & page-edge vignette overlay over all panels */
-.book-paper-bg::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 45;
-  background-image:
-    radial-gradient(ellipse at center, transparent 58%, rgba(120, 88, 44, 0.085) 100%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260' viewBox='0 0 260 260'%3E%3Cfilter id='grain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.92' numOctaves='4' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.46  0 0 0 0 0.35  0 0 0 0 0.18  0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23grain)'/%3E%3C/svg%3E");
-  background-repeat: no-repeat, repeat;
-  background-size: 100% 100%, 260px 260px;
-  mix-blend-mode: multiply;
 }
 
 /* Custom subtle scrollbars */
@@ -346,6 +338,65 @@ mark.search-highlight {
   overflow-x: auto;
   overflow-y: hidden;
   padding: 0.5rem 0;
+}
+
+/* Dark mode prose contrast overrides */
+html.dark .tiptap-editor .ProseMirror h1 {
+  color: #fb7185;
+  border-bottom-color: rgba(251, 113, 133, 0.35);
+}
+
+html.dark .tiptap-editor .ProseMirror h2 {
+  color: #7dd3fc;
+}
+
+html.dark .tiptap-editor .ProseMirror h3 {
+  color: #6ee7b7;
+}
+
+html.dark .tiptap-editor .ProseMirror strong,
+html.dark .tiptap-editor .ProseMirror b {
+  color: #fdba74;
+}
+
+html.dark .tiptap-editor .ProseMirror em,
+html.dark .tiptap-editor .ProseMirror i {
+  color: #d8b4fe;
+}
+
+html.dark .tiptap-editor .ProseMirror u {
+  color: #5eead4;
+  text-decoration-color: #5eead4;
+}
+
+html.dark .tiptap-editor .ProseMirror s,
+html.dark .tiptap-editor .ProseMirror del {
+  color: #fda4af;
+  text-decoration-color: #fda4af;
+}
+
+html.dark .tiptap-editor .ProseMirror blockquote {
+  border-left-color: #e3a74f;
+  color: #fde68a;
+}
+
+html.dark .tiptap-editor .ProseMirror code {
+  background-color: #2a251d;
+  color: #93c5fd;
+}
+
+html.dark .tiptap-editor .ProseMirror pre code {
+  background: none;
+  color: #e2d9cb;
+}
+
+html.dark .tiptap-editor .ProseMirror a {
+  color: #60a5fa;
+  text-decoration-color: rgba(96, 165, 250, 0.6);
+}
+
+html.dark .tiptap-editor .ProseMirror .folio-bracket-text {
+  color: #5ec47d;
 }
 
 @media (max-width: 639px) {
