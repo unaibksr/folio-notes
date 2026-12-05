@@ -22,6 +22,8 @@ import {
   emptyArchive,
   getAllFolders,
   getAllNotes,
+  getNoteById,
+  nextMonotonicTimestamp,
   permanentlyDeleteNote,
   purgeExpiredArchivedNotes,
   restoreNote,
@@ -30,8 +32,13 @@ import {
   seedInitialDataIfEmpty,
   softDeleteFolder,
   softDeleteNote,
+  subscribeCrossTabDbChanges,
 } from './db/indexedDb';
-import { deleteRemoteNotes, syncWithSupabase } from './services/syncService';
+import {
+  deleteRemoteNotes,
+  subscribeToRealtimeSync,
+  syncWithSupabase,
+} from './services/syncService';
 import type { Folder, FolderFilter, MobileTab, Note, SyncStatus } from './types/note';
 import {
   computeWordCountAndReadingTime,
@@ -85,6 +92,7 @@ export function App() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [fontScale, setFontScale] = useState<number>(loadInitialFontScale);
   const [isDarkMode, setIsDarkMode] = useState<boolean>(loadInitialTheme);
 
@@ -111,8 +119,18 @@ export function App() {
   const syncTimeoutRef = useRef<number | null>(null);
   const saveTimeoutRef = useRef<number | null>(null);
   const pendingNoteRef = useRef<Note | null>(null);
+  const notesRef = useRef<Note[]>([]);
+  const activeNoteIdRef = useRef<string | null>(null);
 
-  const flushPendingSave = useCallback(async () => {
+  useEffect(() => {
+    notesRef.current = notes;
+  }, [notes]);
+
+  useEffect(() => {
+    activeNoteIdRef.current = activeNoteId;
+  }, [activeNoteId]);
+
+  const flushPendingSave = useCallback(async (): Promise<boolean> => {
     if (saveTimeoutRef.current) {
       window.clearTimeout(saveTimeoutRef.current);
       saveTimeoutRef.current = null;
@@ -121,47 +139,107 @@ export function App() {
     if (pending) {
       pendingNoteRef.current = null;
       await saveNote(pending);
+      return true;
     }
+    return false;
   }, []);
 
   const reloadFromDb = useCallback(async () => {
-    const [allNotes, loadedFolders] = await Promise.all([
+    const [dbNotes, loadedFolders] = await Promise.all([
       getAllNotes(true),
       getAllFolders(false),
     ]);
-    const loadedNotes = allNotes.filter((n) => !n.deleted);
-    const loadedArchived = allNotes
+
+    // Preserve any in-memory keystrokes not yet flushed to IndexedDB unless superseded by a newer remote edit
+    const pending = pendingNoteRef.current;
+    let mergedAll = dbNotes;
+    if (pending) {
+      const dbMatch = dbNotes.find((n) => n.id === pending.id);
+      if (dbMatch && dbMatch.updatedAt > pending.updatedAt) {
+        pendingNoteRef.current = null;
+      } else if (dbMatch) {
+        mergedAll = dbNotes.map((n) => (n.id === pending.id ? pending : n));
+      } else {
+        mergedAll = [pending, ...dbNotes];
+      }
+    }
+
+    const loadedNotes = mergedAll
+      .filter((n) => !n.deleted)
+      .sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        return b.updatedAt - a.updatedAt;
+      });
+    const loadedArchived = mergedAll
       .filter((n) => n.deleted)
       .sort((a, b) => (b.deletedAt ?? b.updatedAt) - (a.deletedAt ?? a.updatedAt));
+
+    notesRef.current = loadedNotes;
     setNotes(loadedNotes);
     setArchivedNotes(loadedArchived);
     setFolders(loadedFolders);
+    setActiveNoteId((prev) => {
+      const next =
+        prev && mergedAll.some((n) => n.id === prev) ? prev : (loadedNotes[0]?.id ?? null);
+      activeNoteIdRef.current = next;
+      return next;
+    });
     return { loadedNotes, loadedArchived, loadedFolders };
   }, []);
 
-  const triggerSync = useCallback(async () => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setSyncStatus('offline');
-      return;
-    }
-    setSyncStatus('syncing');
-    const result = await syncWithSupabase();
-    setSyncStatus(result.status);
-    if (result.status === 'synced') {
-      await reloadFromDb();
-    }
-  }, [reloadFromDb]);
+  const triggerSync = useCallback(
+    async (options?: { silent?: boolean }) => {
+      await flushPendingSave();
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setSyncStatus('offline');
+        return;
+      }
+      if (!options?.silent) {
+        setSyncStatus('syncing');
+      }
+      const result = await syncWithSupabase();
+      if (result.status === 'error') {
+        setSyncError(result.error || 'Sync failed');
+      } else {
+        setSyncError(null);
+      }
+      setSyncStatus(result.status);
+      if (result.status === 'synced') {
+        await reloadFromDb();
+      }
+    },
+    [flushPendingSave, reloadFromDb]
+  );
 
-  const scheduleBackgroundSync = useCallback(() => {
-    if (syncTimeoutRef.current) {
-      window.clearTimeout(syncTimeoutRef.current);
-    }
-    syncTimeoutRef.current = window.setTimeout(() => {
-      triggerSync();
-    }, 1500);
+  const handleManualSync = useCallback(() => {
+    void triggerSync();
   }, [triggerSync]);
 
-  // Initial load from IndexedDB + 7-day archive purge + background sync
+  const scheduleBackgroundSync = useCallback(
+    (delayMs = 600) => {
+      if (syncTimeoutRef.current) {
+        window.clearTimeout(syncTimeoutRef.current);
+      }
+      syncTimeoutRef.current = window.setTimeout(() => {
+        syncTimeoutRef.current = null;
+        void triggerSync();
+      }, delayMs);
+    },
+    [triggerSync]
+  );
+
+  const flushAndSyncSoon = useCallback(() => {
+    void (async () => {
+      const hadPending = await flushPendingSave();
+      const currentId = activeNoteIdRef.current;
+      const currentNote = currentId ? notesRef.current.find((n) => n.id === currentId) : undefined;
+      if (hadPending || (currentNote && !currentNote.synced)) {
+        scheduleBackgroundSync(80);
+      }
+    })();
+  }, [flushPendingSave, scheduleBackgroundSync]);
+
+  // Initial load from IndexedDB + Realtime + Cross-Tab + Visibility/Online sync
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -174,8 +252,24 @@ export function App() {
       if (mounted && loadedNotes.length > 0) {
         setActiveNoteId((prev) => prev ?? loadedNotes[0].id);
       }
-      triggerSync();
+      if (mounted) {
+        void triggerSync();
+      }
     })();
+
+    // Instant cross-device sync via Supabase Realtime
+    const unsubscribeRealtime = subscribeToRealtimeSync(() => {
+      if (!mounted) return;
+      setSyncError(null);
+      setSyncStatus('synced');
+      void reloadFromDb();
+    });
+
+    // Instant same-browser cross-tab sync via BroadcastChannel
+    const unsubscribeCrossTab = subscribeCrossTabDbChanges(() => {
+      if (!mounted) return;
+      void reloadFromDb();
+    });
 
     const purgeInterval = window.setInterval(() => {
       void (async () => {
@@ -187,20 +281,66 @@ export function App() {
       })();
     }, 60 * 60 * 1000);
 
-    const handleOnline = () => triggerSync();
-    const handleOffline = () => setSyncStatus('offline');
-    const handlePageHide = () => {
-      void flushPendingSave();
+    // Lightweight periodic safety sync while tab is visible (catches missed events on flaky networks)
+    const heartbeatInterval = window.setInterval(() => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible' &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
+        void triggerSync({ silent: true });
+      }
+    }, 25 * 1000);
+
+    const handleOnline = () => {
+      void triggerSync();
     };
+    const handleOffline = () => setSyncStatus('offline');
+    const handleFocus = () => {
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        void triggerSync({ silent: true });
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        void (async () => {
+          await flushPendingSave();
+          if (typeof navigator === 'undefined' || navigator.onLine) {
+            void syncWithSupabase();
+          }
+        })();
+      } else if (document.visibilityState === 'visible') {
+        void triggerSync({ silent: true });
+      }
+    };
+    const handlePageHide = () => {
+      void (async () => {
+        await flushPendingSave();
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          void syncWithSupabase();
+        }
+      })();
+    };
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('pagehide', handlePageHide);
 
     return () => {
       mounted = false;
+      if (syncTimeoutRef.current) {
+        window.clearTimeout(syncTimeoutRef.current);
+      }
+      unsubscribeRealtime();
+      unsubscribeCrossTab();
       window.clearInterval(purgeInterval);
+      window.clearInterval(heartbeatInterval);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', handlePageHide);
       void flushPendingSave();
     };
@@ -314,10 +454,14 @@ export function App() {
 
   const handleSelectNote = useCallback(
     async (id: string) => {
-      await flushPendingSave();
+      const hadPending = await flushPendingSave();
+      activeNoteIdRef.current = id;
       setActiveNoteId(id);
+      if (hadPending) {
+        scheduleBackgroundSync(80);
+      }
     },
-    [flushPendingSave]
+    [flushPendingSave, scheduleBackgroundSync]
   );
 
   const handleCreateNote = useCallback(async () => {
@@ -345,37 +489,47 @@ export function App() {
     };
     await saveNote(newNote);
     await reloadFromDb();
+    activeNoteIdRef.current = newNote.id;
     setActiveNoteId(newNote.id);
     setMobileEditorOpen(true);
-    scheduleBackgroundSync();
+    scheduleBackgroundSync(120);
   }, [activeFilter, flushPendingSave, reloadFromDb, scheduleBackgroundSync]);
 
   const handleUpdateActiveNote = useCallback(
     (patch: Partial<Note>, plainText?: string) => {
-      if (!activeNote) return;
-      const updatedContent = patch.content !== undefined ? patch.content : activeNote.content;
+      const currentId = activeNoteIdRef.current;
+      if (!currentId) return;
+      const baseNote =
+        pendingNoteRef.current?.id === currentId
+          ? pendingNoteRef.current
+          : notesRef.current.find((n) => n.id === currentId);
+      if (!baseNote) return;
+
+      const updatedContent = patch.content !== undefined ? patch.content : baseNote.content;
       const metrics =
         plainText !== undefined
           ? computeWordCountAndReadingTime(plainText, true)
           : patch.content !== undefined
             ? computeWordCountAndReadingTime(updatedContent)
-            : { wordCount: activeNote.wordCount, readingTime: activeNote.readingTime };
+            : { wordCount: baseNote.wordCount, readingTime: baseNote.readingTime };
 
       const updated: Note = {
-        ...activeNote,
+        ...baseNote,
         ...patch,
         ...metrics,
-        updatedAt: Date.now(),
+        updatedAt: nextMonotonicTimestamp(baseNote.updatedAt),
         synced: false,
       };
 
       // Optimistic state update
       setNotes((prev) => {
         const next = prev.map((n) => (n.id === updated.id ? updated : n));
-        return next.sort((a, b) => {
+        const sorted = next.sort((a, b) => {
           if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
           return b.updatedAt - a.updatedAt;
         });
+        notesRef.current = sorted;
+        return sorted;
       });
 
       // Debounce IndexedDB writes while keeping pending note ready to flush
@@ -385,22 +539,23 @@ export function App() {
       }
       saveTimeoutRef.current = window.setTimeout(() => {
         void flushPendingSave();
-      }, 350);
+      }, 180);
 
-      scheduleBackgroundSync();
+      scheduleBackgroundSync(600);
     },
-    [activeNote, flushPendingSave, scheduleBackgroundSync]
+    [flushPendingSave, scheduleBackgroundSync]
   );
 
   const handleDeleteNote = useCallback(
     async (id: string) => {
       if (pendingNoteRef.current?.id === id) {
         if (saveTimeoutRef.current) window.clearTimeout(saveTimeoutRef.current);
+        saveTimeoutRef.current = null;
         pendingNoteRef.current = null;
       } else {
         await flushPendingSave();
       }
-      const target = notes.find((n) => n.id === id);
+      const target = notesRef.current.find((n) => n.id === id);
       await softDeleteNote(id);
       const { loadedNotes } = await reloadFromDb();
 
@@ -418,35 +573,44 @@ export function App() {
         setUndoToast(null);
       }, 5000);
 
-      scheduleBackgroundSync();
+      scheduleBackgroundSync(120);
     },
-    [notes, activeNoteId, flushPendingSave, reloadFromDb, scheduleBackgroundSync]
+    [activeNoteId, flushPendingSave, reloadFromDb, scheduleBackgroundSync]
   );
 
   const handleUndoDelete = useCallback(async () => {
     if (!undoToast) return;
+    await flushPendingSave();
     await restoreNote(undoToast.noteId);
     await reloadFromDb();
     setActiveNoteId(undoToast.noteId);
     setUndoToast(null);
-    scheduleBackgroundSync();
-  }, [undoToast, reloadFromDb, scheduleBackgroundSync]);
+    scheduleBackgroundSync(120);
+  }, [undoToast, flushPendingSave, reloadFromDb, scheduleBackgroundSync]);
 
   const handleRestoreNote = useCallback(
     async (id: string) => {
+      await flushPendingSave();
       await restoreNote(id);
       await reloadFromDb();
       setActiveNoteId(id);
       if (undoToast?.noteId === id) {
         setUndoToast(null);
       }
-      scheduleBackgroundSync();
+      scheduleBackgroundSync(120);
     },
-    [reloadFromDb, undoToast, scheduleBackgroundSync]
+    [flushPendingSave, reloadFromDb, undoToast, scheduleBackgroundSync]
   );
 
   const handlePermanentDeleteNote = useCallback(
     async (id: string) => {
+      if (pendingNoteRef.current?.id === id) {
+        if (saveTimeoutRef.current) window.clearTimeout(saveTimeoutRef.current);
+        saveTimeoutRef.current = null;
+        pendingNoteRef.current = null;
+      } else {
+        await flushPendingSave();
+      }
       await permanentlyDeleteNote(id);
       void deleteRemoteNotes([id]);
       const { loadedNotes, loadedArchived } = await reloadFromDb();
@@ -458,11 +622,13 @@ export function App() {
         setActiveNoteId(nextId);
         setMobileEditorOpen(false);
       }
+      scheduleBackgroundSync(150);
     },
-    [activeNoteId, activeFilter, reloadFromDb]
+    [activeNoteId, activeFilter, flushPendingSave, reloadFromDb, scheduleBackgroundSync]
   );
 
   const handleEmptyArchive = useCallback(async () => {
+    await flushPendingSave();
     const deletedIds = await emptyArchive();
     if (deletedIds.length > 0) {
       void deleteRemoteNotes(deletedIds);
@@ -472,33 +638,37 @@ export function App() {
       setActiveNoteId(loadedNotes[0]?.id ?? null);
       setMobileEditorOpen(false);
     }
-  }, [activeNoteId, reloadFromDb]);
+    if (deletedIds.length > 0) {
+      scheduleBackgroundSync(150);
+    }
+  }, [activeNoteId, flushPendingSave, reloadFromDb, scheduleBackgroundSync]);
 
   const handleTogglePin = useCallback(
     async (id: string, e: React.MouseEvent) => {
       e.stopPropagation();
-      const target = notes.find((n) => n.id === id);
+      await flushPendingSave();
+      const target = (await getNoteById(id)) ?? notesRef.current.find((n) => n.id === id);
       if (!target) return;
       await saveNote({
         ...target,
         pinned: !target.pinned,
-        updatedAt: Date.now(),
+        updatedAt: nextMonotonicTimestamp(target.updatedAt),
         synced: false,
       });
       await reloadFromDb();
-      scheduleBackgroundSync();
+      scheduleBackgroundSync(120);
     },
-    [notes, reloadFromDb, scheduleBackgroundSync]
+    [flushPendingSave, reloadFromDb, scheduleBackgroundSync]
   );
 
   const handleSaveFolder = async (name: string, color: string) => {
-    const now = Date.now();
+    await flushPendingSave();
     if (folderModal.editing) {
       await saveFolder({
         ...folderModal.editing,
         name,
         color,
-        updatedAt: now,
+        updatedAt: nextMonotonicTimestamp(folderModal.editing.updatedAt),
         synced: false,
       });
     } else {
@@ -506,21 +676,22 @@ export function App() {
         id: generateId(),
         name,
         color,
-        updatedAt: now,
+        updatedAt: Date.now(),
         synced: false,
         deleted: false,
       });
     }
     setFolderModal({ open: false });
     await reloadFromDb();
-    scheduleBackgroundSync();
+    scheduleBackgroundSync(120);
   };
 
   const handleDeleteFolder = async (id: string) => {
+    await flushPendingSave();
     await softDeleteFolder(id);
     if (activeFilter === id) setActiveFilter('all');
     await reloadFromDb();
-    scheduleBackgroundSync();
+    scheduleBackgroundSync(120);
   };
 
   const handleAddTag = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -554,6 +725,7 @@ export function App() {
             activeFilter={activeFilter}
             searchQuery={searchQuery}
             syncStatus={syncStatus}
+            syncError={syncError}
             onSelectNote={handleSelectNote}
             onCreateNote={handleCreateNote}
             onDeleteNote={handleDeleteNote}
@@ -568,7 +740,7 @@ export function App() {
             onCreateFolder={() => setFolderModal({ open: true })}
             onEditFolder={(folder) => setFolderModal({ open: true, editing: folder })}
             onDeleteFolder={handleDeleteFolder}
-            onTriggerSync={triggerSync}
+            onTriggerSync={handleManualSync}
           />
         </div>
       )}
@@ -586,8 +758,12 @@ export function App() {
               </span>
               <button
                 type="button"
-                onClick={triggerSync}
-                title={`Sync status: ${syncStatus}`}
+                onClick={handleManualSync}
+                title={
+                  syncStatus === 'error' && syncError
+                    ? `Sync error: ${syncError} (tap to retry)`
+                    : `Sync status: ${syncStatus}`
+                }
                 className="p-1.5 rounded-lg hover:bg-[var(--bg-tertiary)] cursor-pointer"
               >
                 {syncStatus === 'syncing' ? (
@@ -898,6 +1074,7 @@ export function App() {
                   onChange={(e) =>
                     handleUpdateActiveNote({ title: e.target.value })
                   }
+                  onBlur={flushAndSyncSoon}
                   placeholder="Note title…"
                   style={{ fontFamily: 'var(--font-serif)' }}
                   className="w-full bg-transparent text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/50 outline-none"
@@ -945,6 +1122,7 @@ export function App() {
               onChangeContent={(html, plainText) =>
                 handleUpdateActiveNote({ content: html }, plainText)
               }
+              onBlurFlush={flushAndSyncSoon}
             />
 
             {/* Live Word Count & Reading Time Footer */}
@@ -1006,7 +1184,7 @@ export function App() {
           setMobileTab('notes');
         }}
         onCreateNote={handleCreateNote}
-        onTriggerSync={triggerSync}
+        onTriggerSync={handleManualSync}
       />
 
       {/* Folder Create / Rename Modal */}

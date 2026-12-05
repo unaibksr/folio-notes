@@ -36,6 +36,7 @@ interface RichTextEditorProps {
   readOnly?: boolean;
   onToggleFullscreen: () => void;
   onChangeContent: (html: string, plainText: string) => void;
+  onBlurFlush?: () => void;
 }
 
 function fileToDataUrl(file: File): Promise<string> {
@@ -105,10 +106,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   readOnly = false,
   onToggleFullscreen,
   onChangeContent,
+  onBlurFlush,
 }) => {
   const activeNoteIdRef = useRef(note.id);
   const lastEmittedHtmlRef = useRef(note.content);
+  const lastAppliedRawContentRef = useRef(note.content);
+  const lastLocalEditTimeRef = useRef(0);
   const onChangeRef = useRef(onChangeContent);
+  const onBlurFlushRef = useRef(onBlurFlush);
   const editorRef = useRef<Editor | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [dialogMode, setDialogMode] = useState<DialogMode | null>(null);
@@ -116,6 +121,10 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   useEffect(() => {
     onChangeRef.current = onChangeContent;
   }, [onChangeContent]);
+
+  useEffect(() => {
+    onBlurFlushRef.current = onBlurFlush;
+  }, [onBlurFlush]);
 
   const editor = useEditor({
     editable: !readOnly,
@@ -158,7 +167,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     onUpdate: ({ editor: ed }) => {
       const html = ed.getHTML();
       lastEmittedHtmlRef.current = html;
+      lastAppliedRawContentRef.current = html;
+      lastLocalEditTimeRef.current = Date.now();
       onChangeRef.current(html, ed.getText());
+    },
+    onBlur: () => {
+      onBlurFlushRef.current?.();
     },
     editorProps: {
       handlePaste(view, event) {
@@ -276,22 +290,75 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     return () => el.removeEventListener('folio:edit-math', handleEditMath);
   }, [isFullscreen]);
 
-  // Load new note content when switching notes or receiving remote sync updates
+  // Load new note content when switching notes or receiving remote/cross-tab sync updates
   useEffect(() => {
     if (!editor) return;
+
+    const applyIncomingContent = (rawContent: string, preserveViewport: boolean) => {
+      const wasFocused = editor.isFocused;
+      const prevAnchor = editor.state.selection.anchor;
+      const scrollContainer = wrapperRef.current?.querySelector('.overflow-y-auto');
+      const prevScrollTop = scrollContainer?.scrollTop ?? 0;
+
+      const normalized = cleanPastedHtml(rawContent || '', false);
+      lastAppliedRawContentRef.current = rawContent;
+      editor.commands.setContent(normalized, { emitUpdate: false });
+      lastEmittedHtmlRef.current = editor.getHTML();
+
+      if (preserveViewport) {
+        if (wasFocused) {
+          const maxPos = Math.max(0, editor.state.doc.content.size);
+          const safePos = Math.min(prevAnchor, maxPos);
+          try {
+            editor.commands.setTextSelection(safePos);
+          } catch {
+            // Ignore selection clamp edge cases on atom nodes
+          }
+        }
+        if (scrollContainer) {
+          scrollContainer.scrollTop = prevScrollTop;
+        }
+      }
+    };
+
     if (activeNoteIdRef.current !== note.id) {
       activeNoteIdRef.current = note.id;
-      const normalized = cleanPastedHtml(note.content || '', false);
-      lastEmittedHtmlRef.current = normalized;
-      editor.commands.setContent(normalized, { emitUpdate: false });
+      lastLocalEditTimeRef.current = 0;
+      applyIncomingContent(note.content || '', false);
       return;
     }
-    // Apply remote sync changes if user is not actively typing in the editor
-    if (!editor.isFocused && note.content !== lastEmittedHtmlRef.current) {
-      const normalized = cleanPastedHtml(note.content || '', false);
-      lastEmittedHtmlRef.current = normalized;
-      editor.commands.setContent(normalized, { emitUpdate: false });
+
+    if (
+      note.content === lastEmittedHtmlRef.current ||
+      note.content === lastAppliedRawContentRef.current
+    ) {
+      return;
     }
+
+    const activelyTypingHere =
+      typeof document !== 'undefined' &&
+      document.hasFocus() &&
+      editor.isFocused &&
+      Date.now() - lastLocalEditTimeRef.current < 1500;
+
+    if (!activelyTypingHere) {
+      applyIncomingContent(note.content || '', true);
+      return;
+    }
+
+    // If user is mid-keystroke when a remote update arrives, re-check once typing pauses
+    const deferredTimer = window.setTimeout(() => {
+      if (
+        activeNoteIdRef.current === note.id &&
+        note.content !== lastEmittedHtmlRef.current &&
+        note.content !== lastAppliedRawContentRef.current &&
+        Date.now() - lastLocalEditTimeRef.current >= 1500
+      ) {
+        applyIncomingContent(note.content || '', true);
+      }
+    }, 1550);
+
+    return () => window.clearTimeout(deferredTimer);
   }, [editor, note.id, note.content]);
 
   const handleInsertImageFile = async (file: File) => {

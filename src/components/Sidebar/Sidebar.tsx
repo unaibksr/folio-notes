@@ -24,6 +24,7 @@ interface SidebarProps {
   activeFilter: FolderFilter;
   searchQuery: string;
   syncStatus: SyncStatus;
+  syncError?: string | null;
   onSelectNote: (id: string) => void;
   onCreateNote: () => void;
   onDeleteNote: (id: string) => void;
@@ -49,6 +50,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeFilter,
   searchQuery,
   syncStatus,
+  syncError,
   onSelectNote,
   onCreateNote,
   onDeleteNote,
@@ -109,7 +111,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={onTriggerSync}
-            title={`Sync status: ${syncStatus}`}
+            title={
+              syncStatus === 'error' && syncError
+                ? `Sync error: ${syncError} (click to retry)`
+                : `Sync status: ${syncStatus} (click to sync now)`
+            }
             className="p-1 rounded-md hover:bg-[var(--bg-tertiary)] cursor-pointer"
           >
             {renderSyncIcon()}
