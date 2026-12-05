@@ -80,7 +80,7 @@ export const NoteCard: React.FC<NoteCardProps> = memo(({
         <div className="absolute inset-0 bg-red-600/90 flex items-center justify-end pr-5 text-white rounded-xl">
           <div className="flex items-center gap-1.5 text-xs font-medium">
             <Trash2 className="w-4 h-4" />
-            <span>Delete</span>
+            <span>Archive</span>
           </div>
         </div>
       )}
@@ -105,20 +105,24 @@ export const NoteCard: React.FC<NoteCardProps> = memo(({
           transform: `translateX(${offsetX}px)`,
           transition: startXRef.current === null ? 'transform 180ms ease' : 'none',
         }}
-        className={`group relative w-full text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+        className={`group relative w-full text-left p-3.5 rounded-xl border transition-all duration-150 cursor-pointer ${
           isActive
-            ? 'bg-[var(--bg-primary)] border-[var(--accent)] shadow-sm'
-            : 'bg-[var(--bg-secondary)]/65 hover:bg-[var(--bg-secondary)] border-[var(--border-color)]/70'
+            ? 'folio-card-elevated border-[var(--accent)]/75 before:content-[""] before:absolute before:left-0 before:top-3 before:bottom-3 before:w-[3px] before:rounded-r-full before:bg-[var(--accent)]'
+            : 'bg-[var(--bg-elevated)]/60 dark:bg-[var(--bg-elevated)]/85 hover:bg-[var(--bg-elevated)] border-[var(--border-color)]/80 hover:border-[var(--accent)]/35'
         }`}
       >
         <div className="flex items-start justify-between gap-2">
-          <h3 className="font-semibold text-sm text-[var(--text-primary)] line-clamp-1 leading-snug">
+          <h3
+            className={`font-semibold text-sm line-clamp-1 leading-snug ${
+              note.title ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)] italic font-normal'
+            }`}
+          >
             <HighlightText
               text={note.title || 'Untitled Note'}
               query={searchQuery}
             />
           </h3>
-          <div className="flex items-center gap-0.5 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0 -mr-1 -mt-0.5">
             {isArchived ? (
               <button
                 type="button"
@@ -126,7 +130,7 @@ export const NoteCard: React.FC<NoteCardProps> = memo(({
                   e.stopPropagation();
                   onRestore?.(note.id, e);
                 }}
-                className="p-1.5 sm:p-1 rounded-md text-[var(--text-muted)] opacity-85 sm:opacity-70 sm:group-hover:opacity-100 hover:text-[var(--accent-strong)] transition-opacity cursor-pointer"
+                className="p-1.5 sm:p-1 rounded-md text-[var(--text-muted)] opacity-85 sm:opacity-70 sm:group-hover:opacity-100 hover:text-[var(--accent-strong)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer"
                 title="Restore note"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -135,10 +139,10 @@ export const NoteCard: React.FC<NoteCardProps> = memo(({
               <button
                 type="button"
                 onClick={(e) => onTogglePin(note.id, e)}
-                className={`p-1.5 sm:p-1 rounded-md transition-opacity cursor-pointer ${
+                className={`p-1.5 sm:p-1 rounded-md transition-all cursor-pointer ${
                   note.pinned
                     ? 'text-[var(--accent-strong)] opacity-100'
-                    : 'text-[var(--text-muted)] opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)] opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]'
                 }`}
                 title={note.pinned ? 'Unpin note' : 'Pin note'}
               >
@@ -151,8 +155,8 @@ export const NoteCard: React.FC<NoteCardProps> = memo(({
                 e.stopPropagation();
                 onDelete(note.id);
               }}
-              className="p-1.5 sm:p-1 rounded-md text-[var(--text-muted)] opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:text-red-500 transition-opacity cursor-pointer inline-flex"
-              title={isArchived ? 'Delete permanently' : 'Delete note'}
+              className="p-1.5 sm:p-1 rounded-md text-[var(--text-muted)] opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:text-red-500 hover:bg-red-500/10 transition-all cursor-pointer inline-flex"
+              title={isArchived ? 'Delete permanently' : 'Move to Archive'}
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
@@ -164,23 +168,40 @@ export const NoteCard: React.FC<NoteCardProps> = memo(({
         </p>
 
         <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
-          <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
             {folder && (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--bg-tertiary)] text-[var(--text-secondary)] truncate max-w-[110px]">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--bg-tertiary)]/80 text-[var(--text-secondary)] truncate max-w-[105px]">
                 <span
-                  className="w-2 h-2 rounded-full shrink-0"
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
                   style={{ backgroundColor: folder.color }}
                 />
-                <span className="truncate">{folder.name}</span>
+                <span className="truncate font-medium">{folder.name}</span>
               </span>
             )}
-            {note.wordCount > 0 && <span>{note.wordCount}w</span>}
+            {note.tags.slice(0, 2).map((tag) => (
+              <span
+                key={tag}
+                className="px-1.5 py-0.5 rounded-md bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-[var(--text-muted)] truncate max-w-[75px]"
+              >
+                #{tag}
+              </span>
+            ))}
+            {note.wordCount > 0 && <span className="shrink-0">{note.wordCount}w</span>}
           </div>
-          <span className="shrink-0">
-            {isArchived
-              ? formatArchiveRemaining(note.deletedAt ?? note.updatedAt)
-              : formatRelativeTime(note.updatedAt)}
-          </span>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!note.synced && (
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"
+                title="Pending cloud sync"
+              />
+            )}
+            <span>
+              {isArchived
+                ? formatArchiveRemaining(note.deletedAt ?? note.updatedAt)
+                : formatRelativeTime(note.updatedAt)}
+            </span>
+          </div>
         </div>
       </div>
     </div>

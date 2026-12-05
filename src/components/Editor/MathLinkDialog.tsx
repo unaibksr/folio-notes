@@ -50,11 +50,11 @@ const MathLinkDialogContent: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-[var(--border-color)] bg-[var(--bg-primary)] shadow-2xl p-5 space-y-4"
+        className="w-full max-w-md rounded-2xl border border-[var(--border-color)] folio-modal-surface p-5 space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">

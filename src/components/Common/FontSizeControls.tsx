@@ -27,7 +27,7 @@ export const FontSizeControls: React.FC<FontSizeControlsProps> = ({
 
   return (
     <div
-      className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)]/70"
+      className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-elevated)]/80"
       role="group"
       aria-label="Font size controls"
     >

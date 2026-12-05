@@ -6,19 +6,26 @@
 @layer base {
   :root {
     color-scheme: light;
-    --bg-primary: #F8F1E3;
-    --bg-secondary: #f1ebdc;
-    --bg-tertiary: #e6decb;
-    --text-primary: #242424;
-    --text-secondary: #363636;
-    --text-muted: #6c6860;
-    --accent: #b07628;
-    --accent-strong: #875314;
-    --accent-soft: rgba(176, 118, 40, 0.12);
-    --border-color: #dcd3bf;
-    --quote-bg: rgba(176, 118, 40, 0.07);
-    --label-bg: rgba(135, 83, 20, 0.10);
-    --label-color: #875314;
+    /* Refined Warm Alabaster & Archival Stone Light Theme */
+    --bg-primary: #FAF8F4;
+    --bg-secondary: #F2EFE8;
+    --bg-tertiary: #E7E2D7;
+    --bg-elevated: #FFFFFF;
+    --text-primary: #161513;
+    --text-secondary: #2C2A26;
+    --text-muted: #746F66;
+    --accent: #B46E1E;
+    --accent-strong: #8C510F;
+    --accent-soft: rgba(180, 110, 30, 0.11);
+    --accent-glow: rgba(180, 110, 30, 0.22);
+    --border-color: #E3DDD1;
+    --border-subtle: #ECE7DD;
+    --quote-bg: rgba(180, 110, 30, 0.06);
+    --label-bg: rgba(140, 81, 15, 0.09);
+    --label-color: #8C510F;
+    --code-bg: #EFECE4;
+    --shadow-card: 0 1px 2px rgba(22, 21, 19, 0.04), 0 4px 12px rgba(22, 21, 19, 0.03);
+    --shadow-elevated: 0 16px 38px -8px rgba(22, 21, 19, 0.14), 0 2px 6px rgba(22, 21, 19, 0.05);
     --font-serif: "Newsreader", "Lora", Georgia, "Times New Roman", serif;
     --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -27,19 +34,26 @@
 
   html.dark {
     color-scheme: dark;
-    --bg-primary: #161411;
-    --bg-secondary: #1e1b17;
-    --bg-tertiary: #28241e;
-    --text-primary: #ede7dc;
-    --text-secondary: #d4ccc0;
-    --text-muted: #9e9588;
-    --accent: #b87b28;
-    --accent-strong: #e3a74f;
-    --accent-soft: rgba(227, 167, 79, 0.18);
-    --border-color: #353028;
-    --quote-bg: rgba(227, 167, 79, 0.10);
-    --label-bg: rgba(227, 167, 79, 0.16);
-    --label-color: #e3a74f;
+    /* True Pitch-Black AMOLED Theme */
+    --bg-primary: #000000;
+    --bg-secondary: #08080A;
+    --bg-tertiary: #131318;
+    --bg-elevated: #0C0C10;
+    --text-primary: #F5F5F7;
+    --text-secondary: #D4D4D8;
+    --text-muted: #7D7D88;
+    --accent: #D99528;
+    --accent-strong: #F2B249;
+    --accent-soft: rgba(242, 178, 73, 0.14);
+    --accent-glow: rgba(242, 178, 73, 0.26);
+    --border-color: #1D1D24;
+    --border-subtle: #121217;
+    --quote-bg: rgba(242, 178, 73, 0.08);
+    --label-bg: rgba(242, 178, 73, 0.14);
+    --label-color: #F2B249;
+    --code-bg: #111116;
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.03);
+    --shadow-elevated: 0 20px 48px -10px rgba(0, 0, 0, 0.92), 0 0 0 1px rgba(255, 255, 255, 0.07);
   }
 
   html,
@@ -54,6 +68,11 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     touch-action: manipulation;
+  }
+
+  ::selection {
+    background-color: var(--accent-glow);
+    color: var(--text-primary);
   }
 
   * {
@@ -71,16 +90,27 @@
   scrollbar-width: none;
 }
 
-/* Clean solid background (no pattern/texture) */
+/* Primary app canvas surface */
 .book-paper-bg {
   position: relative;
   background-color: var(--bg-primary);
 }
 
+/* Elevated surfaces & cards */
+.folio-card-elevated {
+  background-color: var(--bg-elevated);
+  box-shadow: var(--shadow-card);
+}
+
+.folio-modal-surface {
+  background-color: var(--bg-elevated);
+  box-shadow: var(--shadow-elevated);
+}
+
 /* Custom subtle scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -98,14 +128,14 @@
   outline: none;
   font-family: var(--font-serif);
   font-size: 1.125rem;
-  line-height: 1.6;
+  line-height: 1.68;
   color: var(--text-secondary);
   min-height: 55vh;
-  padding-bottom: 4rem;
+  padding-bottom: 5rem;
 }
 
 .tiptap-editor .ProseMirror > * + * {
-  margin-top: 0.4em;
+  margin-top: 0.45em;
 }
 
 /* Collapse accidental consecutive empty paragraphs */
@@ -118,78 +148,78 @@
   content: attr(data-placeholder);
   float: left;
   color: var(--text-muted);
-  opacity: 0.65;
+  opacity: 0.55;
   pointer-events: none;
   height: 0;
   font-style: italic;
 }
 
 .tiptap-editor .ProseMirror h1 {
-  font-size: 2rem;
+  font-size: 1.95rem;
   font-weight: 750;
   line-height: 1.25;
-  color: #f56977;
+  color: #e14d62;
   letter-spacing: -0.02em;
   margin-top: 1.4em;
-  padding-bottom: 0.2rem;
-  border-bottom: 1.5px solid rgba(245, 105, 119, 0.35);
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid rgba(225, 77, 98, 0.28);
 }
 
 .tiptap-editor .ProseMirror h2 {
-  font-size: 1.5rem;
+  font-size: 1.48rem;
   font-weight: 700;
   line-height: 1.3;
-  color: #1e40af;
-  letter-spacing: -0.01em;
+  color: #1d4ed8;
+  letter-spacing: -0.015em;
   margin-top: 1.25em;
 }
 
 .tiptap-editor .ProseMirror h3 {
-  font-size: 1.25rem;
+  font-size: 1.22rem;
   font-weight: 650;
   line-height: 1.4;
-  color: #166534;
+  color: #15803d;
   margin-top: 1.1em;
 }
 
 .tiptap-editor .ProseMirror strong,
 .tiptap-editor .ProseMirror b {
-  color: #7c2d12;
+  color: #9a3412;
   font-weight: 700;
 }
 
 .tiptap-editor .ProseMirror em,
 .tiptap-editor .ProseMirror i {
-  color: #6b21a8;
+  color: #7e22ce;
   font-style: italic;
 }
 
 .tiptap-editor .ProseMirror u {
   color: #0f766e;
-  text-decoration-color: #0f766e;
+  text-decoration-color: rgba(15, 118, 110, 0.55);
   text-underline-offset: 3px;
 }
 
 .tiptap-editor .ProseMirror s,
 .tiptap-editor .ProseMirror del {
-  color: #9f1239;
-  text-decoration-color: #9f1239;
+  color: #be123c;
+  text-decoration-color: rgba(190, 18, 60, 0.65);
 }
 
 .tiptap-editor .ProseMirror ul {
   list-style-type: disc;
   padding-left: 1.5rem;
-  margin: 0.45em 0;
+  margin: 0.5em 0;
 }
 
 .tiptap-editor .ProseMirror ol {
   list-style-type: decimal;
   padding-left: 1.5rem;
-  margin: 0.45em 0;
+  margin: 0.5em 0;
 }
 
 .tiptap-editor .ProseMirror li {
-  margin: 0.15em 0;
+  margin: 0.18em 0;
 }
 
 .tiptap-editor .ProseMirror li p {
@@ -197,45 +227,48 @@
 }
 
 .tiptap-editor .ProseMirror blockquote {
-  border-left: 3.5px solid #b07628;
+  border-left: 3px solid var(--accent);
   background-color: var(--quote-bg);
-  padding: 0.65rem 1rem;
-  border-radius: 0 0.5rem 0.5rem 0;
+  padding: 0.7rem 1.05rem;
+  border-radius: 0 0.625rem 0.625rem 0;
   font-style: italic;
   color: #78350f;
 }
 
 .tiptap-editor .ProseMirror code {
   font-family: var(--font-mono);
-  font-size: 0.875em;
-  background-color: #e8dec6;
+  font-size: 0.86em;
+  background-color: var(--code-bg);
+  border: 1px solid var(--border-subtle);
   color: #1d4ed8;
   font-weight: 500;
-  padding: 0.15em 0.38em;
-  border-radius: 0.25rem;
+  padding: 0.12em 0.38em;
+  border-radius: 0.35rem;
 }
 
 .tiptap-editor .ProseMirror pre {
   font-family: var(--font-mono);
   font-size: 0.875rem;
-  line-height: 1.6;
+  line-height: 1.62;
   background-color: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 0.5rem;
-  padding: 0.9rem 1.1rem;
+  border-radius: 0.75rem;
+  padding: 0.95rem 1.15rem;
   overflow-x: auto;
 }
 
 .tiptap-editor .ProseMirror pre code {
   background: none;
+  border: none;
   padding: 0;
   font-size: inherit;
+  color: var(--text-primary);
 }
 
 .tiptap-editor .ProseMirror a {
-  color: #1d4ed8;
+  color: #2563eb;
   text-decoration: underline;
-  text-decoration-color: rgba(29, 78, 216, 0.55);
+  text-decoration-color: rgba(37, 99, 235, 0.45);
   text-underline-offset: 3px;
   cursor: pointer;
 }
@@ -249,25 +282,26 @@
 .tiptap-editor .ProseMirror img {
   max-width: 100%;
   height: auto;
-  border-radius: 0.5rem;
+  border-radius: 0.75rem;
   border: 1px solid var(--border-color);
-  margin: 1rem 0;
+  margin: 1.1rem 0;
 }
 
 /* TipTap Tables */
 .tiptap-editor .ProseMirror table {
   border-collapse: collapse;
   width: 100%;
-  margin: 1rem 0;
+  margin: 1.1rem 0;
   overflow: hidden;
   font-family: var(--font-sans);
   font-size: 0.925rem;
+  border-radius: 0.5rem;
 }
 
 .tiptap-editor .ProseMirror th,
 .tiptap-editor .ProseMirror td {
   border: 1px solid var(--border-color);
-  padding: 0.5rem 0.75rem;
+  padding: 0.55rem 0.8rem;
   vertical-align: top;
   min-width: 80px;
 }
@@ -291,25 +325,25 @@
 .tiptap-editor .ProseMirror .folio-inline-quote {
   background-color: var(--quote-bg);
   color: var(--text-primary);
-  border-radius: 0.25rem;
-  padding: 0.05em 0.25em;
+  border-radius: 0.28rem;
+  padding: 0.05em 0.28em;
   font-style: italic;
 }
 
 .tiptap-editor .ProseMirror .folio-bracket-text {
-  color: #4ba366;
+  color: #2e8b57;
   font-family: "Fredoka", var(--font-sans);
 }
 
 .tiptap-editor .ProseMirror .folio-colon-label {
   font-family: var(--font-sans);
-  font-size: 0.85em;
+  font-size: 0.84em;
   font-weight: 600;
   letter-spacing: 0.01em;
   color: var(--label-color);
   background-color: var(--label-bg);
-  padding: 0.1em 0.4em;
-  border-radius: 0.25rem;
+  padding: 0.1em 0.42em;
+  border-radius: 0.3rem;
 }
 
 .tiptap-editor .ProseMirror [dir="rtl"],
@@ -327,7 +361,7 @@ mark.search-highlight {
   color: var(--accent-strong);
   font-weight: 600;
   padding: 0 2px;
-  border-radius: 2px;
+  border-radius: 3px;
 }
 
 /* KaTeX adjustments */
@@ -340,69 +374,71 @@ mark.search-highlight {
   padding: 0.5rem 0;
 }
 
-/* Dark mode prose contrast overrides */
+/* AMOLED Dark mode prose contrast overrides */
 html.dark .tiptap-editor .ProseMirror h1 {
   color: #fb7185;
-  border-bottom-color: rgba(251, 113, 133, 0.35);
+  border-bottom-color: rgba(251, 113, 133, 0.28);
 }
 
 html.dark .tiptap-editor .ProseMirror h2 {
-  color: #7dd3fc;
+  color: #60a5fa;
 }
 
 html.dark .tiptap-editor .ProseMirror h3 {
-  color: #6ee7b7;
+  color: #34d399;
 }
 
 html.dark .tiptap-editor .ProseMirror strong,
 html.dark .tiptap-editor .ProseMirror b {
-  color: #fdba74;
+  color: #fbbf24;
 }
 
 html.dark .tiptap-editor .ProseMirror em,
 html.dark .tiptap-editor .ProseMirror i {
-  color: #d8b4fe;
+  color: #c084fc;
 }
 
 html.dark .tiptap-editor .ProseMirror u {
-  color: #5eead4;
-  text-decoration-color: #5eead4;
+  color: #2dd4bf;
+  text-decoration-color: rgba(45, 212, 191, 0.55);
 }
 
 html.dark .tiptap-editor .ProseMirror s,
 html.dark .tiptap-editor .ProseMirror del {
   color: #fda4af;
-  text-decoration-color: #fda4af;
+  text-decoration-color: rgba(253, 164, 175, 0.55);
 }
 
 html.dark .tiptap-editor .ProseMirror blockquote {
-  border-left-color: #e3a74f;
+  border-left-color: var(--accent-strong);
   color: #fde68a;
 }
 
 html.dark .tiptap-editor .ProseMirror code {
-  background-color: #2a251d;
+  background-color: var(--code-bg);
+  border-color: var(--border-color);
   color: #93c5fd;
 }
 
 html.dark .tiptap-editor .ProseMirror pre code {
   background: none;
-  color: #e2d9cb;
+  border: none;
+  color: #f4f4f6;
 }
 
 html.dark .tiptap-editor .ProseMirror a {
   color: #60a5fa;
-  text-decoration-color: rgba(96, 165, 250, 0.6);
+  text-decoration-color: rgba(96, 165, 250, 0.5);
 }
 
 html.dark .tiptap-editor .ProseMirror .folio-bracket-text {
-  color: #5ec47d;
+  color: #4ade80;
 }
 
 @media (max-width: 639px) {
   .tiptap-editor .ProseMirror {
-    font-size: 1.035rem;
-    line-height: 1.65;
+    font-size: 1.04rem;
+    line-height: 1.66;
     min-height: 45dvh;
   }
   .tiptap-editor .ProseMirror h1 {

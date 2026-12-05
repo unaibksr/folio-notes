@@ -100,7 +100,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
   const inTable = editor.isActive('table');
 
   return (
-    <div className="relative z-20 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/80 backdrop-blur-sm">
+    <div className="relative z-20 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/75 backdrop-blur-md">
       <div className="flex items-center gap-1 px-2 sm:px-3 py-1">
         <div className="flex-1 min-w-0 flex flex-nowrap md:flex-wrap items-center gap-0.5 overflow-x-auto no-scrollbar md:overflow-visible">
         {/* History */}
@@ -295,7 +295,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                   className="fixed inset-0 z-30"
                   onClick={() => setMoreOpen(false)}
                 />
-                <div className="absolute right-0 mt-1.5 w-64 max-h-[70dvh] overflow-y-auto z-40 rounded-xl border border-[var(--border-color)] bg-[var(--bg-primary)] shadow-xl p-3 space-y-3 text-xs">
+                <div className="absolute right-0 mt-1.5 w-64 max-h-[70dvh] overflow-y-auto z-40 rounded-xl border border-[var(--border-color)] folio-modal-surface p-3 space-y-3 text-xs">
                   {/* Text Alignment */}
                   <div>
                     <div className="text-[var(--text-muted)] font-medium mb-1.5">Alignment</div>

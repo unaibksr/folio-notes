@@ -15,6 +15,7 @@ import {
   nextMonotonicTimestamp,
   purgeExpiredArchivedNotes,
   queuePendingRemoteNoteDeletes,
+  reconcileMissingRemoteFolders,
   reconcileMissingRemoteNotes,
   removeRemotelyDeletedFolderById,
   removeRemotelyDeletedNoteById,
@@ -402,6 +403,10 @@ async function performSyncOnce(): Promise<SyncResult> {
   const remoteFolders = await fetchAllRemoteFolders();
   const mappedRemoteFolders = remoteFolders.map(mapRemoteFolder);
   const remoteFolderMap = new Map(mappedRemoteFolders.map((f) => [f.id, f]));
+
+  if (await reconcileMissingRemoteFolders(new Set(remoteFolderMap.keys()))) {
+    localChanged = true;
+  }
 
   if (await applyRemoteFolders(mappedRemoteFolders)) {
     localChanged = true;

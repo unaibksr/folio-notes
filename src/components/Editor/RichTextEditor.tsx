@@ -483,7 +483,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       {editor && !isFullscreen && !readOnly && (
         <BubbleMenu
           editor={editor}
-          className="flex items-center gap-0.5 px-1.5 py-1 max-w-[calc(100vw-1.5rem)] overflow-x-auto no-scrollbar rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] shadow-lg"
+          className="flex items-center gap-0.5 px-1.5 py-1 max-w-[calc(100vw-1.5rem)] overflow-x-auto no-scrollbar rounded-xl border border-[var(--border-color)] folio-modal-surface"
         >
           <button
             type="button"
@@ -554,7 +554,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         <button
           type="button"
           onClick={onToggleFullscreen}
-          className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-4 sm:right-6 z-50 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-[var(--border-color)] bg-[var(--bg-primary)]/95 backdrop-blur-sm shadow-lg text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-all cursor-pointer"
+          className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-4 sm:right-6 z-50 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-[var(--border-color)] folio-modal-surface text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-all cursor-pointer"
           title="Exit Fullscreen (Esc)"
         >
           <ArrowLeft className="w-4 h-4" />

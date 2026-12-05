@@ -3,9 +3,12 @@ import {
   Archive,
   FileText,
   Folder as FolderIcon,
+  FolderPlus,
   Layers,
+  Moon,
   Plus,
   Search,
+  Sun,
   RefreshCw,
 } from 'lucide-react';
 import type { Folder, FolderFilter, Note } from '../../types/note';
@@ -16,9 +19,12 @@ interface CommandPaletteProps {
   onClose: () => void;
   notes: Note[];
   folders: Folder[];
+  isDarkMode: boolean;
   onSelectNote: (id: string) => void;
   onSelectFolderFilter: (filter: FolderFilter) => void;
   onCreateNote: () => void;
+  onCreateFolder: () => void;
+  onToggleDarkMode: () => void;
   onTriggerSync: () => void;
 }
 
@@ -35,9 +41,12 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
   onClose,
   notes,
   folders,
+  isDarkMode,
   onSelectNote,
   onSelectFolderFilter,
   onCreateNote,
+  onCreateFolder,
+  onToggleDarkMode,
   onTriggerSync,
 }) => {
   const [query, setQuery] = useState('');
@@ -52,10 +61,36 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
         id: 'action-new-note',
         group: 'Actions',
         label: 'Create New Note',
-        sublabel: 'Start a fresh note',
+        sublabel: 'Start a fresh note (Alt+N)',
         icon: <Plus className="w-4 h-4 text-[var(--accent-strong)]" />,
         onSelect: () => {
           onCreateNote();
+          onClose();
+        },
+      },
+      {
+        id: 'action-new-folder',
+        group: 'Actions',
+        label: 'Create New Folder',
+        sublabel: 'Organize notes into a color-coded folder',
+        icon: <FolderPlus className="w-4 h-4 text-[var(--accent-strong)]" />,
+        onSelect: () => {
+          onClose();
+          onCreateFolder();
+        },
+      },
+      {
+        id: 'action-toggle-theme',
+        group: 'Actions',
+        label: isDarkMode ? 'Switch to Editorial Light Theme' : 'Switch to AMOLED Dark Theme',
+        sublabel: isDarkMode ? 'Warm alabaster daylight view' : 'True pitch-black #000000 OLED view',
+        icon: isDarkMode ? (
+          <Sun className="w-4 h-4 text-[var(--accent-strong)]" />
+        ) : (
+          <Moon className="w-4 h-4 text-[var(--accent-strong)]" />
+        ),
+        onSelect: () => {
+          onToggleDarkMode();
           onClose();
         },
       },
@@ -154,7 +189,10 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
     query,
     notes,
     folders,
+    isDarkMode,
     onCreateNote,
+    onCreateFolder,
+    onToggleDarkMode,
     onTriggerSync,
     onSelectFolderFilter,
     onSelectNote,
@@ -181,15 +219,15 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[14vh] bg-black/50 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[13vh] bg-black/65 backdrop-blur-xs p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl border border-[var(--border-color)] bg-[var(--bg-primary)] shadow-2xl overflow-hidden"
+        className="w-full max-w-lg rounded-2xl border border-[var(--border-color)] folio-modal-surface overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
-        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[var(--border-color)]">
+        <div className="flex items-center gap-2.5 px-4 py-3.5 border-b border-[var(--border-color)]">
           <Search className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
           <input
             type="text"
@@ -202,14 +240,14 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
             placeholder="Search notes, folders, or commands…"
             className="w-full bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
           />
-          <kbd className="text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-color)] text-[var(--text-muted)]">
+          <kbd className="text-[10px] font-medium px-1.5 py-0.5 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-muted)]">
             ESC
           </kbd>
         </div>
 
-        <div className="max-h-80 overflow-y-auto p-2 space-y-1">
+        <div className="max-h-80 overflow-y-auto p-2 space-y-0.5">
           {items.length === 0 ? (
-            <div className="py-8 text-center text-xs text-[var(--text-muted)]">
+            <div className="py-10 text-center text-xs text-[var(--text-muted)]">
               No matching notes or commands.
             </div>
           ) : (
@@ -219,7 +257,7 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
                 type="button"
                 onClick={item.onSelect}
                 onMouseEnter={() => setSelectedIndex(idx)}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left transition-colors cursor-pointer ${
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer ${
                   idx === selectedIndex
                     ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]'
@@ -234,7 +272,7 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
                     </div>
                   )}
                 </div>
-                <span className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] shrink-0">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)] shrink-0">
                   {item.group}
                 </span>
               </button>

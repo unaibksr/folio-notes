@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   ArrowLeft,
+  BookOpen,
   Cloud,
   CloudOff,
   Folder as FolderIcon,
+  FolderPlus,
   Moon,
   PanelLeftOpen,
   Pin,
@@ -351,7 +353,7 @@ export function App() {
     document.documentElement.classList.toggle('dark', isDarkMode);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', isDarkMode ? '#161411' : '#F8F1E3');
+      metaTheme.setAttribute('content', isDarkMode ? '#000000' : '#FAF8F4');
     }
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, isDarkMode ? 'dark' : 'light');
@@ -494,6 +496,18 @@ export function App() {
     setMobileEditorOpen(true);
     scheduleBackgroundSync(120);
   }, [activeFilter, flushPendingSave, reloadFromDb, scheduleBackgroundSync]);
+
+  // Global shortcut: Alt+N for quick New Note
+  useEffect(() => {
+    const handleNewNoteShortcut = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        void handleCreateNote();
+      }
+    };
+    window.addEventListener('keydown', handleNewNoteShortcut);
+    return () => window.removeEventListener('keydown', handleNewNoteShortcut);
+  }, [handleCreateNote]);
 
   const handleUpdateActiveNote = useCallback(
     (patch: Partial<Note>, plainText?: string) => {
@@ -695,10 +709,10 @@ export function App() {
   };
 
   const handleAddTag = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && tagInput.trim() && activeNote) {
+    if ((e.key === 'Enter' || e.key === ',') && tagInput.trim() && activeNote) {
       e.preventDefault();
-      const clean = tagInput.trim().replace(/^#/, '');
-      if (!activeNote.tags.includes(clean)) {
+      const clean = tagInput.trim().replace(/^[#,]+|,$/g, '').trim();
+      if (clean && !activeNote.tags.includes(clean)) {
         handleUpdateActiveNote({ tags: [...activeNote.tags, clean] });
       }
       setTagInput('');
@@ -719,6 +733,7 @@ export function App() {
         <div className="hidden md:flex h-full">
           <Sidebar
             notes={filteredNotes}
+            totalNotesCount={notes.length}
             folders={folders}
             archivedCount={archivedNotes.length}
             activeNoteId={activeNoteId}
@@ -748,8 +763,8 @@ export function App() {
       {/* Mobile Stack Navigation (List / Folders / Search) */}
       {!mobileEditorOpen && (
         <div className="flex md:hidden flex-col flex-1 min-w-0 h-full pb-[calc(4.25rem+env(safe-area-inset-bottom))]">
-          <header className="px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/80 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
+          <header className="px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/90 backdrop-blur-md flex items-center justify-between">
+            <div className="flex items-center gap-2">
               <span
                 className="text-lg font-bold tracking-tight"
                 style={{ fontFamily: 'var(--font-serif)' }}
@@ -764,7 +779,7 @@ export function App() {
                     ? `Sync error: ${syncError} (tap to retry)`
                     : `Sync status: ${syncStatus}`
                 }
-                className="p-1.5 rounded-lg hover:bg-[var(--bg-tertiary)] cursor-pointer"
+                className="p-1.5 rounded-full border border-[var(--border-color)] bg-[var(--bg-elevated)]/80 hover:bg-[var(--bg-elevated)] cursor-pointer"
               >
                 {syncStatus === 'syncing' ? (
                   <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--accent-strong)]" />
@@ -793,15 +808,15 @@ export function App() {
               <button
                 type="button"
                 onClick={handleToggleDarkMode}
-                className="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] cursor-pointer"
-                title={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                className="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
+                title={isDarkMode ? 'Switch to Light theme' : 'Switch to AMOLED Dark theme'}
               >
                 {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
               <button
                 type="button"
                 onClick={() => setIsPaletteOpen(true)}
-                className="p-2 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] cursor-pointer"
+                className="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
                 title="Command Palette"
               >
                 <Search className="w-4 h-4" />
@@ -872,10 +887,35 @@ export function App() {
                 )}
 
                 {filteredNotes.length === 0 ? (
-                  <div className="py-16 text-center text-sm text-[var(--text-muted)]">
-                    {activeFilter === 'archive'
-                      ? 'Archive is empty.'
-                      : 'No notes found. Tap + to create one.'}
+                  <div className="py-16 px-6 text-center flex flex-col items-center">
+                    <div className="w-12 h-12 rounded-2xl folio-card-elevated border border-[var(--border-color)] flex items-center justify-center mb-3 text-[var(--accent-strong)]">
+                      {activeFilter === 'archive' ? (
+                        <Archive className="w-5 h-5 text-[var(--text-muted)]" />
+                      ) : (
+                        <BookOpen className="w-5 h-5" />
+                      )}
+                    </div>
+                    <p
+                      className="text-base font-semibold text-[var(--text-primary)] mb-1"
+                      style={{ fontFamily: 'var(--font-serif)' }}
+                    >
+                      {activeFilter === 'archive' ? 'Archive is empty' : 'Your Folio is ready'}
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)] max-w-[230px] leading-relaxed mb-4">
+                      {activeFilter === 'archive'
+                        ? 'Deleted notes remain here for 7 days before permanent removal.'
+                        : 'Capture rich notes, Markdown, equations, and Urdu/RTL prose synced instantly across devices.'}
+                    </p>
+                    {activeFilter !== 'archive' && (
+                      <button
+                        type="button"
+                        onClick={handleCreateNote}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--accent)] text-white text-xs font-medium shadow-xs cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Create First Note</span>
+                      </button>
+                    )}
                   </div>
                 ) : (
                   filteredNotes.map((note) => (
@@ -922,13 +962,13 @@ export function App() {
           <>
             {/* Top Note Header */}
             {!isFullscreen && (
-              <div className="px-4 sm:px-6 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 border-b border-[var(--border-color)] flex items-center justify-between gap-3 bg-[var(--bg-primary)]/70 backdrop-blur-xs">
+              <div className="px-4 sm:px-6 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 border-b border-[var(--border-color)] flex items-center justify-between gap-3 bg-[var(--bg-primary)]/85 backdrop-blur-md">
                 <div className="flex items-center gap-2 min-w-0">
                   {sidebarCollapsed && (
                     <button
                       type="button"
                       onClick={() => setSidebarCollapsed(false)}
-                      className="hidden md:inline-flex p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] cursor-pointer"
+                      className="hidden md:inline-flex p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
                       title="Expand Sidebar"
                     >
                       <PanelLeftOpen className="w-4 h-4" />
@@ -947,9 +987,18 @@ export function App() {
                     <ArrowLeft className="w-4 h-4" />
                   </button>
 
-                  {/* Folder selector */}
-                  <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] min-w-0">
-                    <FolderIcon className="w-3.5 h-3.5 shrink-0" />
+                  {/* Folder selector pill */}
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)]/80 hover:bg-[var(--bg-tertiary)]/70 transition-colors text-xs text-[var(--text-muted)] min-w-0">
+                    {activeNote.folderId && folderMap.get(activeNote.folderId) ? (
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{
+                          backgroundColor: folderMap.get(activeNote.folderId)?.color,
+                        }}
+                      />
+                    ) : (
+                      <FolderIcon className="w-3.5 h-3.5 shrink-0" />
+                    )}
                     <select
                       value={activeNote.folderId || ''}
                       disabled={activeNote.deleted}
@@ -958,11 +1007,17 @@ export function App() {
                           folderId: e.target.value || null,
                         })
                       }
-                      className="bg-transparent text-xs font-medium text-[var(--text-secondary)] outline-none cursor-pointer disabled:cursor-default disabled:opacity-70 max-w-[160px] sm:max-w-xs truncate"
+                      className="bg-transparent text-xs font-medium text-[var(--text-secondary)] outline-none cursor-pointer disabled:cursor-default disabled:opacity-70 max-w-[150px] sm:max-w-xs truncate"
                     >
-                      <option value="">Unfiled</option>
+                      <option value="" className="bg-[var(--bg-elevated)] text-[var(--text-primary)]">
+                        Unfiled
+                      </option>
                       {folders.map((f) => (
-                        <option key={f.id} value={f.id}>
+                        <option
+                          key={f.id}
+                          value={f.id}
+                          className="bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+                        >
                           {f.name}
                         </option>
                       ))}
@@ -980,8 +1035,8 @@ export function App() {
                   <button
                     type="button"
                     onClick={handleToggleDarkMode}
-                    className="p-2 md:p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] cursor-pointer"
-                    title={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                    className="p-2 md:p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
+                    title={isDarkMode ? 'Switch to Light theme' : 'Switch to AMOLED Dark theme'}
                   >
                     {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
                   </button>
@@ -1127,43 +1182,110 @@ export function App() {
 
             {/* Live Word Count & Reading Time Footer */}
             {!isFullscreen && (
-              <footer className="px-4 sm:px-5 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] border-t border-[var(--border-color)] bg-[var(--bg-secondary)]/60 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+              <footer className="px-4 sm:px-6 pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] border-t border-[var(--border-color)] bg-[var(--bg-secondary)]/55 flex items-center justify-between text-[11px] text-[var(--text-muted)] select-none">
                 <div className="flex items-center gap-3">
                   <span>{activeNote.wordCount} words</span>
+                  <span className="opacity-40">·</span>
                   <span>
                     {activeNote.readingTime > 0
                       ? `${activeNote.readingTime * 2} min read`
                       : '< 1 min read'}
                   </span>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2.5">
                   <span>Updated {formatRelativeTime(activeNote.updatedAt)}</span>
-                  <span className="hidden sm:inline">
-                    {activeNote.synced ? 'Synced' : 'Saved locally'}
+                  <span className="hidden sm:inline-flex items-center gap-1.5">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        activeNote.synced ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'
+                      }`}
+                    />
+                    <span>{activeNote.synced ? 'Synced' : 'Syncing…'}</span>
                   </span>
                 </div>
               </footer>
             )}
           </>
         ) : (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-            <p
-              className="text-xl font-semibold text-[var(--text-primary)] mb-2"
-              style={{ fontFamily: 'var(--font-serif)' }}
-            >
-              No note selected
-            </p>
-            <p className="text-sm text-[var(--text-muted)] mb-5 max-w-sm">
-              Choose a note from the sidebar or create a new one to start writing.
-            </p>
-            <button
-              type="button"
-              onClick={handleCreateNote}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--accent)] text-white text-sm font-medium hover:opacity-90 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              New Note
-            </button>
+          <div className="flex-1 flex flex-col relative p-6 sm:p-10">
+            {/* Top-right controls when no note is open */}
+            <div className="flex items-center justify-between">
+              <div>
+                {sidebarCollapsed && (
+                  <button
+                    type="button"
+                    onClick={() => setSidebarCollapsed(false)}
+                    className="hidden md:inline-flex p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
+                    title="Expand Sidebar"
+                  >
+                    <PanelLeftOpen className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <FontSizeControls
+                  scale={fontScale}
+                  onDecrease={handleDecreaseFontSize}
+                  onReset={handleResetFontSize}
+                  onIncrease={handleIncreaseFontSize}
+                />
+                <button
+                  type="button"
+                  onClick={handleToggleDarkMode}
+                  className="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
+                  title={isDarkMode ? 'Switch to Light theme' : 'Switch to AMOLED Dark theme'}
+                >
+                  {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 flex flex-col items-center justify-center text-center max-w-md mx-auto">
+              <div className="w-14 h-14 rounded-2xl folio-card-elevated border border-[var(--border-color)] flex items-center justify-center mb-5 text-[var(--accent-strong)]">
+                <BookOpen className="w-6 h-6" />
+              </div>
+              <h1
+                className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] mb-2.5"
+                style={{ fontFamily: 'var(--font-serif)' }}
+              >
+                Your Folio is fresh & ready
+              </h1>
+              <p className="text-sm text-[var(--text-muted)] leading-relaxed mb-6">
+                Write distraction-free with Markdown, KaTeX math, tables, and RTL/Urdu support—automatically synced in real time across every device and link.
+              </p>
+              <div className="flex items-center justify-center gap-2.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleCreateNote}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent)] text-white text-sm font-medium hover:opacity-90 active:scale-[0.98] transition-all shadow-xs cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  Create First Note
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFolderModal({ open: true })}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[var(--border-color)] folio-card-elevated text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent)]/50 text-sm font-medium transition-all cursor-pointer"
+                >
+                  <FolderPlus className="w-4 h-4 text-[var(--accent-strong)]" />
+                  New Folder
+                </button>
+              </div>
+              <div className="mt-7 flex items-center gap-4 text-[11px] text-[var(--text-muted)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <kbd className="px-1.5 py-0.5 rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] font-mono text-[10px]">
+                    Alt+N
+                  </kbd>
+                  New note
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <kbd className="px-1.5 py-0.5 rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] font-mono text-[10px]">
+                    Ctrl+K
+                  </kbd>
+                  Command palette
+                </span>
+              </div>
+            </div>
           </div>
         )}
       </main>
@@ -1174,6 +1296,7 @@ export function App() {
         onClose={() => setIsPaletteOpen(false)}
         notes={notes}
         folders={folders}
+        isDarkMode={isDarkMode}
         onSelectNote={(id) => {
           void handleSelectNote(id);
           setMobileEditorOpen(true);
@@ -1184,6 +1307,8 @@ export function App() {
           setMobileTab('notes');
         }}
         onCreateNote={handleCreateNote}
+        onCreateFolder={() => setFolderModal({ open: true })}
+        onToggleDarkMode={handleToggleDarkMode}
         onTriggerSync={handleManualSync}
       />
 
@@ -1200,7 +1325,7 @@ export function App() {
 
       {/* Undo Delete Toast */}
       {undoToast && (
-        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-50 flex items-center justify-between sm:justify-start gap-3 px-4 py-2.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-primary)] shadow-xl text-xs">
+        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-50 flex items-center justify-between sm:justify-start gap-3 px-4 py-2.5 rounded-xl border border-[var(--border-color)] folio-modal-surface text-xs">
           <span className="text-[var(--text-secondary)]">
             Moved <strong>{undoToast.title}</strong> to Archive
           </span>

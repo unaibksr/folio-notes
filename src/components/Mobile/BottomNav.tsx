@@ -14,20 +14,27 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   onNewNote,
 }) => {
   const itemClass = (tab: MobileTab) =>
-    `flex flex-col items-center justify-center gap-0.5 flex-1 py-2 text-[11px] font-medium transition-colors cursor-pointer ${
+    `flex flex-col items-center justify-center gap-0.5 flex-1 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
       activeTab === tab
         ? 'text-[var(--accent-strong)]'
-        : 'text-[var(--text-muted)]'
+        : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
+    }`;
+
+  const pillClass = (tab: MobileTab) =>
+    `px-3 py-0.5 rounded-full transition-colors ${
+      activeTab === tab ? 'bg-[var(--accent-soft)]' : ''
     }`;
 
   return (
-    <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 min-h-[56px] select-none border-t border-[var(--border-color)] bg-[var(--bg-primary)]/95 backdrop-blur-md flex items-center px-2 pb-[env(safe-area-inset-bottom)]">
+    <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 min-h-[58px] select-none border-t border-[var(--border-color)] bg-[var(--bg-secondary)]/92 backdrop-blur-xl flex items-center px-2 pb-[env(safe-area-inset-bottom)]">
       <button
         type="button"
         onClick={() => onChangeTab('notes')}
         className={itemClass('notes')}
       >
-        <FileText className="w-5 h-5" />
+        <span className={pillClass('notes')}>
+          <FileText className="w-4.5 h-4.5" />
+        </span>
         <span>Notes</span>
       </button>
 
@@ -36,7 +43,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         onClick={() => onChangeTab('folders')}
         className={itemClass('folders')}
       >
-        <Folder className="w-5 h-5" />
+        <span className={pillClass('folders')}>
+          <Folder className="w-4.5 h-4.5" />
+        </span>
         <span>Folders</span>
       </button>
 
@@ -44,7 +53,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         <button
           type="button"
           onClick={onNewNote}
-          className="w-11 h-11 -mt-4 rounded-full bg-[var(--accent)] text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+          className="w-11 h-11 -mt-4 rounded-full bg-[var(--accent)] text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform cursor-pointer ring-4 ring-[var(--bg-primary)]"
           title="New Note"
         >
           <Plus className="w-5 h-5" />
@@ -56,7 +65,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         onClick={() => onChangeTab('search')}
         className={itemClass('search')}
       >
-        <Search className="w-5 h-5" />
+        <span className={pillClass('search')}>
+          <Search className="w-4.5 h-4.5" />
+        </span>
         <span>Search</span>
       </button>
     </nav>

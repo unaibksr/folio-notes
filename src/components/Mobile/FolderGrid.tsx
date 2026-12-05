@@ -26,14 +26,26 @@ export const FolderGrid: React.FC<FolderGridProps> = ({
   const allCount = notes.length;
   const unfiledCount = notes.filter((n) => !n.folderId).length;
 
+  const cardClass = (selected: boolean) =>
+    `relative flex flex-col items-start p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+      selected
+        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+        : 'folio-card-elevated border-[var(--border-color)] hover:border-[var(--accent)]/40'
+    }`;
+
   return (
     <div className="p-4 space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-[var(--text-primary)]">Folders</h2>
+        <h2
+          className="text-lg font-bold text-[var(--text-primary)]"
+          style={{ fontFamily: 'var(--font-serif)' }}
+        >
+          Folders
+        </h2>
         <button
           type="button"
           onClick={onCreateFolder}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--accent)] text-white cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--accent)] text-white shadow-xs cursor-pointer"
         >
           <FolderPlus className="w-3.5 h-3.5" />
           New Folder
@@ -44,13 +56,11 @@ export const FolderGrid: React.FC<FolderGridProps> = ({
         <button
           type="button"
           onClick={() => onSelectFilter('all')}
-          className={`flex flex-col items-start p-4 rounded-2xl border text-left transition-colors cursor-pointer ${
-            activeFilter === 'all'
-              ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-              : 'border-[var(--border-color)] bg-[var(--bg-secondary)]/70'
-          }`}
+          className={cardClass(activeFilter === 'all')}
         >
-          <Layers className="w-5 h-5 text-[var(--accent-strong)] mb-2" />
+          <div className="w-8 h-8 rounded-xl bg-[var(--accent-soft)] flex items-center justify-center mb-2.5">
+            <Layers className="w-4 h-4 text-[var(--accent-strong)]" />
+          </div>
           <span className="font-semibold text-sm text-[var(--text-primary)]">All Notes</span>
           <span className="text-xs text-[var(--text-muted)] mt-0.5">{allCount} notes</span>
         </button>
@@ -58,13 +68,11 @@ export const FolderGrid: React.FC<FolderGridProps> = ({
         <button
           type="button"
           onClick={() => onSelectFilter('unfiled')}
-          className={`flex flex-col items-start p-4 rounded-2xl border text-left transition-colors cursor-pointer ${
-            activeFilter === 'unfiled'
-              ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-              : 'border-[var(--border-color)] bg-[var(--bg-secondary)]/70'
-          }`}
+          className={cardClass(activeFilter === 'unfiled')}
         >
-          <Inbox className="w-5 h-5 text-[var(--text-muted)] mb-2" />
+          <div className="w-8 h-8 rounded-xl bg-[var(--bg-tertiary)] flex items-center justify-center mb-2.5">
+            <Inbox className="w-4 h-4 text-[var(--text-secondary)]" />
+          </div>
           <span className="font-semibold text-sm text-[var(--text-primary)]">Unfiled</span>
           <span className="text-xs text-[var(--text-muted)] mt-0.5">{unfiledCount} notes</span>
         </button>
@@ -72,13 +80,11 @@ export const FolderGrid: React.FC<FolderGridProps> = ({
         <button
           type="button"
           onClick={() => onSelectFilter('archive')}
-          className={`flex flex-col items-start p-4 rounded-2xl border text-left transition-colors cursor-pointer ${
-            activeFilter === 'archive'
-              ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-              : 'border-[var(--border-color)] bg-[var(--bg-secondary)]/70'
-          }`}
+          className={cardClass(activeFilter === 'archive')}
         >
-          <Archive className="w-5 h-5 text-[var(--text-muted)] mb-2" />
+          <div className="w-8 h-8 rounded-xl bg-[var(--bg-tertiary)] flex items-center justify-center mb-2.5">
+            <Archive className="w-4 h-4 text-[var(--text-secondary)]" />
+          </div>
           <span className="font-semibold text-sm text-[var(--text-primary)]">Archive</span>
           <span className="text-xs text-[var(--text-muted)] mt-0.5">{archivedCount} notes</span>
         </button>
@@ -90,25 +96,26 @@ export const FolderGrid: React.FC<FolderGridProps> = ({
             <div
               key={folder.id}
               onClick={() => onSelectFilter(folder.id)}
-              className={`relative flex flex-col items-start p-4 rounded-2xl border text-left transition-colors cursor-pointer ${
-                isSelected
-                  ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                  : 'border-[var(--border-color)] bg-[var(--bg-secondary)]/70'
-              }`}
+              className={cardClass(isSelected)}
             >
-              <div className="flex items-center justify-between w-full mb-2">
-                <FolderIcon
-                  className="w-5 h-5"
-                  style={{ color: folder.color }}
-                />
-                <div className="flex items-center gap-1">
+              <div className="flex items-center justify-between w-full mb-2.5">
+                <div
+                  className="w-8 h-8 rounded-xl flex items-center justify-center"
+                  style={{ backgroundColor: `${folder.color}20` }}
+                >
+                  <FolderIcon
+                    className="w-4 h-4"
+                    style={{ color: folder.color }}
+                  />
+                </div>
+                <div className="flex items-center gap-0.5">
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       onEditFolder(folder);
                     }}
-                    className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]"
                     title="Rename folder"
                   >
                     <Pencil className="w-3.5 h-3.5" />
@@ -119,7 +126,7 @@ export const FolderGrid: React.FC<FolderGridProps> = ({
                       e.stopPropagation();
                       onDeleteFolder(folder.id);
                     }}
-                    className="p-1 rounded-md text-[var(--text-muted)] hover:text-red-500"
+                    className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10"
                     title="Delete folder"
                   >
                     <Trash2 className="w-3.5 h-3.5" />

@@ -23,6 +23,8 @@ interface FolioDB extends DBSchema {
 const DB_NAME = 'folio-notes-db';
 const DB_VERSION = 1;
 const PENDING_REMOTE_DELETES_KEY = 'folio-pending-remote-note-deletes';
+const DATA_RESET_EPOCH_KEY = 'folio-data-reset-epoch';
+const CURRENT_DATA_RESET_EPOCH = 'folio-clean-slate-2026-12-05';
 const BROADCAST_CHANNEL_NAME = 'folio-local-db-sync';
 
 const TAB_ID = generateId();
@@ -516,6 +518,60 @@ export async function removeRemotelyDeletedFolderById(id: string): Promise<boole
   return changed;
 }
 
-export function seedInitialDataIfEmpty(): Promise<void> {
-  return Promise.resolve();
+export async function reconcileMissingRemoteFolders(
+  remoteFolderIds: Set<string>
+): Promise<boolean> {
+  const db = await getDb();
+  const tx = db.transaction(['folders', 'notes'], 'readwrite');
+  const folderStore = tx.objectStore('folders');
+  const noteStore = tx.objectStore('notes');
+  const allLocalFolders = await folderStore.getAll();
+  const removedFolderIds = new Set<string>();
+  let changed = false;
+
+  for (const local of allLocalFolders) {
+    if (local.synced && !remoteFolderIds.has(local.id)) {
+      await folderStore.delete(local.id);
+      removedFolderIds.add(local.id);
+      changed = true;
+    }
+  }
+
+  if (removedFolderIds.size > 0) {
+    const allNotes = await noteStore.getAll();
+    for (const n of allNotes) {
+      if (n.folderId && removedFolderIds.has(n.folderId)) {
+        await noteStore.put({
+          ...n,
+          folderId: null,
+          synced: false,
+          updatedAt: nextMonotonicTimestamp(n.updatedAt),
+        });
+        changed = true;
+      }
+    }
+  }
+
+  await tx.done;
+  if (changed) notifyCrossTabDbChanged();
+  return changed;
+}
+
+export async function seedInitialDataIfEmpty(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    const appliedEpoch = window.localStorage.getItem(DATA_RESET_EPOCH_KEY);
+    if (appliedEpoch !== CURRENT_DATA_RESET_EPOCH) {
+      const db = await getDb();
+      const tx = db.transaction(['notes', 'folders'], 'readwrite');
+      await tx.objectStore('notes').clear();
+      await tx.objectStore('folders').clear();
+      await tx.done;
+      persistPendingRemoteDeleteSet(new Set());
+      window.localStorage.setItem(DATA_RESET_EPOCH_KEY, CURRENT_DATA_RESET_EPOCH);
+      notifyCrossTabDbChanged();
+    }
+  } catch {
+    // Ignore storage errors
+  }
 }
