@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
 
-@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant dark (&:where(.dark, .dark *, .forest, .forest *));
 
 @layer base {
   :root {
@@ -56,6 +56,30 @@
     --shadow-elevated: 0 20px 48px -10px rgba(0, 0, 0, 0.92), 0 0 0 1px rgba(255, 255, 255, 0.07);
   }
 
+  html.parchment {
+    color-scheme: light;
+    /* Warm Aged-Paper & Ink Parchment Theme */
+    --bg-primary: #F3E9D2;
+    --bg-secondary: #E9DDBF;
+    --bg-tertiary: #DDD0AE;
+    --bg-elevated: #FAF3E3;
+    --text-primary: #2B2118;
+    --text-secondary: #433528;
+    --text-muted: #7A6A56;
+    --accent: #9C4A2D;
+    --accent-strong: #7A341C;
+    --accent-soft: rgba(156, 74, 45, 0.12);
+    --accent-glow: rgba(156, 74, 45, 0.22);
+    --border-color: #D6C7A5;
+    --border-subtle: #E2D5B7;
+    --quote-bg: rgba(156, 74, 45, 0.07);
+    --label-bg: rgba(122, 52, 28, 0.10);
+    --label-color: #7A341C;
+    --code-bg: #E6DAC0;
+    --shadow-card: 0 1px 2px rgba(43, 33, 24, 0.06), 0 4px 12px rgba(43, 33, 24, 0.04);
+    --shadow-elevated: 0 16px 38px -8px rgba(43, 33, 24, 0.16), 0 2px 6px rgba(43, 33, 24, 0.06);
+  }
+
   html.silver {
     color-scheme: light;
     /* Cool Metallic Silver-Gray Theme */
@@ -78,6 +102,30 @@
     --code-bg: #D1D6E0;
     --shadow-card: 0 1px 2px rgba(17, 24, 39, 0.06), 0 4px 12px rgba(17, 24, 39, 0.04);
     --shadow-elevated: 0 16px 38px -8px rgba(17, 24, 39, 0.18), 0 2px 6px rgba(17, 24, 39, 0.07);
+  }
+
+  html.forest {
+    color-scheme: dark;
+    /* Botanical Dark Soft Charcoal-Pine Theme */
+    --bg-primary: #141816;
+    --bg-secondary: #1A201D;
+    --bg-tertiary: #232B27;
+    --bg-elevated: #1E2521;
+    --text-primary: #E8EDE9;
+    --text-secondary: #B8C4BC;
+    --text-muted: #7C8A82;
+    --accent: #3E825E;
+    --accent-strong: #68B88C;
+    --accent-soft: rgba(104, 184, 140, 0.14);
+    --accent-glow: rgba(104, 184, 140, 0.26);
+    --border-color: #2A342F;
+    --border-subtle: #202824;
+    --quote-bg: rgba(104, 184, 140, 0.08);
+    --label-bg: rgba(104, 184, 140, 0.14);
+    --label-color: #68B88C;
+    --code-bg: #1D2420;
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24), 0 4px 12px rgba(0, 0, 0, 0.16);
+    --shadow-elevated: 0 16px 38px -8px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.3);
   }
 
   html,
@@ -118,6 +166,13 @@
 .book-paper-bg {
   position: relative;
   background-color: var(--bg-primary);
+}
+
+html.parchment .book-paper-bg {
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(255, 250, 235, 0.4), transparent 65%),
+    radial-gradient(ellipse at 50% 100%, rgba(156, 74, 45, 0.04), transparent 60%);
+  background-repeat: no-repeat;
 }
 
 html.silver .book-paper-bg {
@@ -525,6 +580,128 @@ html.silver .tiptap-editor .ProseMirror a {
 
 html.silver .tiptap-editor .ProseMirror .folio-bracket-text {
   color: #047857;
+}
+
+/* Botanical Dark mode prose contrast overrides */
+html.forest .tiptap-editor .ProseMirror h1 {
+  color: #E88D8D;
+  border-bottom-color: rgba(232, 141, 141, 0.28);
+}
+
+html.forest .tiptap-editor .ProseMirror h2 {
+  color: #7CB7E8;
+}
+
+html.forest .tiptap-editor .ProseMirror h3 {
+  color: #68B88C;
+}
+
+html.forest .tiptap-editor .ProseMirror strong,
+html.forest .tiptap-editor .ProseMirror b {
+  color: #E6B86A;
+}
+
+html.forest .tiptap-editor .ProseMirror em,
+html.forest .tiptap-editor .ProseMirror i {
+  color: #C39CE8;
+}
+
+html.forest .tiptap-editor .ProseMirror u {
+  color: #5EC2B7;
+  text-decoration-color: rgba(94, 194, 183, 0.55);
+}
+
+html.forest .tiptap-editor .ProseMirror s,
+html.forest .tiptap-editor .ProseMirror del {
+  color: #E5989B;
+  text-decoration-color: rgba(229, 152, 155, 0.55);
+}
+
+html.forest .tiptap-editor .ProseMirror blockquote {
+  border-left-color: var(--accent-strong);
+  color: #D4E2D9;
+}
+
+html.forest .tiptap-editor .ProseMirror code {
+  background-color: var(--code-bg);
+  border-color: var(--border-color);
+  color: #8CC5F2;
+}
+
+html.forest .tiptap-editor .ProseMirror pre code {
+  background: none;
+  border: none;
+  color: #E8EDE9;
+}
+
+html.forest .tiptap-editor .ProseMirror a {
+  color: #7CB7E8;
+  text-decoration-color: rgba(124, 183, 232, 0.45);
+}
+
+html.forest .tiptap-editor .ProseMirror .folio-bracket-text {
+  color: #7AD1A1;
+}
+
+/* Warm Parchment mode prose contrast overrides */
+html.parchment .tiptap-editor .ProseMirror h1 {
+  color: #A63434;
+  border-bottom-color: rgba(166, 52, 52, 0.28);
+}
+
+html.parchment .tiptap-editor .ProseMirror h2 {
+  color: #25537A;
+}
+
+html.parchment .tiptap-editor .ProseMirror h3 {
+  color: #2F6B48;
+}
+
+html.parchment .tiptap-editor .ProseMirror strong,
+html.parchment .tiptap-editor .ProseMirror b {
+  color: #7A341C;
+}
+
+html.parchment .tiptap-editor .ProseMirror em,
+html.parchment .tiptap-editor .ProseMirror i {
+  color: #6B3A7D;
+}
+
+html.parchment .tiptap-editor .ProseMirror u {
+  color: #1F6B66;
+  text-decoration-color: rgba(31, 107, 102, 0.55);
+}
+
+html.parchment .tiptap-editor .ProseMirror s,
+html.parchment .tiptap-editor .ProseMirror del {
+  color: #9E2A3B;
+  text-decoration-color: rgba(158, 42, 59, 0.55);
+}
+
+html.parchment .tiptap-editor .ProseMirror blockquote {
+  border-left-color: var(--accent);
+  color: #5C4328;
+}
+
+html.parchment .tiptap-editor .ProseMirror code {
+  background-color: var(--code-bg);
+  border-color: var(--border-color);
+  color: #25537A;
+}
+
+html.parchment .tiptap-editor .ProseMirror pre code {
+  background: none;
+  border: none;
+  color: var(--text-primary);
+}
+
+html.parchment .tiptap-editor .ProseMirror a {
+  color: #25537A;
+  text-decoration-color: rgba(37, 83, 122, 0.45);
+}
+
+html.parchment .tiptap-editor .ProseMirror .folio-bracket-text {
+  color: #2F6B48;
 }
 
 @media (max-width: 639px) {

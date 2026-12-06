@@ -8,12 +8,14 @@ import {
   Contrast,
   Folder as FolderIcon,
   FolderPlus,
+  Leaf,
   Moon,
   PanelLeftOpen,
   Pin,
   Plus,
   RefreshCw,
   RotateCcw,
+  ScrollText,
   Search,
   Sun,
   Tag,
@@ -68,18 +70,28 @@ import {
 const FONT_SCALE_STORAGE_KEY = 'folio-font-scale';
 const THEME_STORAGE_KEY = 'folio-theme';
 
-const THEME_ORDER: ThemeMode[] = ['light', 'silver', 'dark'];
+const THEME_ORDER: ThemeMode[] = ['light', 'parchment', 'silver', 'forest', 'dark'];
 
 const THEME_META: Record<ThemeMode, { label: string; nextLabel: string; metaColor: string }> = {
-  light: { label: 'Editorial Light', nextLabel: 'Silver Gray', metaColor: '#FAF8F4' },
-  silver: { label: 'Silver Gray', nextLabel: 'AMOLED Dark', metaColor: '#E4E7EC' },
+  light: { label: 'Editorial Light', nextLabel: 'Warm Parchment', metaColor: '#FAF8F4' },
+  parchment: { label: 'Warm Parchment', nextLabel: 'Silver Gray', metaColor: '#F3E9D2' },
+  silver: { label: 'Silver Gray', nextLabel: 'Botanical Dark', metaColor: '#E4E7EC' },
+  forest: { label: 'Botanical Dark', nextLabel: 'AMOLED Dark', metaColor: '#141816' },
   dark: { label: 'AMOLED Dark', nextLabel: 'Editorial Light', metaColor: '#000000' },
 };
 
 function loadInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'light';
   const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-  if (saved === 'dark' || saved === 'light' || saved === 'silver') return saved;
+  if (
+    saved === 'dark' ||
+    saved === 'light' ||
+    saved === 'parchment' ||
+    saved === 'silver' ||
+    saved === 'forest'
+  ) {
+    return saved;
+  }
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
@@ -359,7 +371,9 @@ export function App() {
   // Apply theme class, theme-color meta, and persist to localStorage
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
+    document.documentElement.classList.toggle('parchment', theme === 'parchment');
     document.documentElement.classList.toggle('silver', theme === 'silver');
+    document.documentElement.classList.toggle('forest', theme === 'forest');
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.setAttribute('content', THEME_META[theme].metaColor);
@@ -380,7 +394,9 @@ export function App() {
 
   const renderThemeIcon = (mode: ThemeMode) => {
     if (mode === 'dark') return <Moon className="w-4 h-4" />;
+    if (mode === 'forest') return <Leaf className="w-4 h-4 text-[var(--accent-strong)]" />;
     if (mode === 'silver') return <Contrast className="w-4 h-4 text-[var(--accent-strong)]" />;
+    if (mode === 'parchment') return <ScrollText className="w-4 h-4 text-[var(--accent-strong)]" />;
     return <Sun className="w-4 h-4" />;
   };
 
