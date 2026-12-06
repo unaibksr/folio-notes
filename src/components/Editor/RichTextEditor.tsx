@@ -5,7 +5,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { TextStyle, Color, FontFamily } from '@tiptap/extension-text-style';
 import TextAlign from '@tiptap/extension-text-align';
 import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table';
-import Image from '@tiptap/extension-image';
+import { ResizableImage } from '../../editor/extensions/ResizableImage';
 import Placeholder from '@tiptap/extension-placeholder';
 import {
   ArrowLeft,
@@ -151,7 +151,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       TableRow,
       TableHeader,
       TableCell,
-      Image.configure({
+      ResizableImage.configure({
         inline: false,
         allowBase64: true,
       }),
@@ -483,6 +483,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       {editor && !isFullscreen && !readOnly && (
         <BubbleMenu
           editor={editor}
+          shouldShow={({ editor: ed, from, to }) => from !== to && !ed.isActive('image')}
           className="flex items-center gap-0.5 px-1.5 py-1 max-w-[calc(100vw-1.5rem)] overflow-x-auto no-scrollbar rounded-xl border border-[var(--border-color)] folio-modal-surface"
         >
           <button

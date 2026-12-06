@@ -373,6 +373,185 @@ html.silver .book-paper-bg {
   margin: 1.1rem 0;
 }
 
+/* Resizable Image NodeView */
+.tiptap-editor .ProseMirror .folio-image-node {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin: 1.1rem 0;
+  user-select: none;
+}
+
+.tiptap-editor .ProseMirror .folio-image-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+  border-radius: 0.75rem;
+}
+
+.tiptap-editor .ProseMirror .folio-image-node img.folio-image-el {
+  display: block;
+  margin: 0;
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-color);
+  cursor: pointer;
+  transition: box-shadow 150ms ease, border-color 150ms ease;
+}
+
+.tiptap-editor .ProseMirror .folio-image-node.is-selected img.folio-image-el,
+.tiptap-editor .ProseMirror .folio-image-node.is-resizing img.folio-image-el {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.tiptap-editor .ProseMirror .folio-image-handle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 9999px;
+  background-color: var(--bg-elevated);
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  pointer-events: none;
+  touch-action: none;
+  z-index: 15;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+/* Larger invisible touch hit area for phones */
+.tiptap-editor .ProseMirror .folio-image-handle::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+
+.tiptap-editor .ProseMirror .folio-image-handle-nw {
+  top: -6px;
+  left: -6px;
+}
+
+.tiptap-editor .ProseMirror .folio-image-handle-ne {
+  top: -6px;
+  right: -6px;
+}
+
+.tiptap-editor .ProseMirror .folio-image-handle-sw {
+  bottom: -6px;
+  left: -6px;
+}
+
+.tiptap-editor .ProseMirror .folio-image-handle-se {
+  bottom: -6px;
+  right: -6px;
+}
+
+.tiptap-editor .ProseMirror .folio-image-frame:hover .folio-image-handle,
+.tiptap-editor .ProseMirror .folio-image-node.is-selected .folio-image-handle,
+.tiptap-editor .ProseMirror .folio-image-node.is-resizing .folio-image-handle {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.tiptap-editor .ProseMirror .folio-image-handle:hover,
+.tiptap-editor .ProseMirror .folio-image-node.is-resizing .folio-image-handle {
+  transform: scale(1.18);
+}
+
+.tiptap-editor .ProseMirror[contenteditable="false"] .folio-image-handle,
+.tiptap-editor .ProseMirror[contenteditable="false"] .folio-image-toolbar,
+.tiptap-editor .ProseMirror[contenteditable="false"] .folio-image-size-badge {
+  display: none !important;
+}
+
+.tiptap-editor .ProseMirror .folio-image-size-badge {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.4rem;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  box-shadow: var(--shadow-card);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+  z-index: 16;
+}
+
+.tiptap-editor .ProseMirror .folio-image-node.is-selected .folio-image-size-badge,
+.tiptap-editor .ProseMirror .folio-image-node.is-resizing .folio-image-size-badge {
+  opacity: 0.94;
+}
+
+.tiptap-editor .ProseMirror .folio-image-toolbar {
+  display: none;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.5rem;
+  padding: 0.25rem;
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 0.625rem;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-elevated);
+  box-shadow: var(--shadow-card);
+  font-family: var(--font-sans);
+}
+
+.tiptap-editor .ProseMirror .folio-image-node.is-selected .folio-image-toolbar {
+  display: inline-flex;
+}
+
+.tiptap-editor .ProseMirror .folio-image-preset-btn {
+  padding: 0.3rem 0.55rem;
+  border-radius: 0.4rem;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.tiptap-editor .ProseMirror .folio-image-preset-btn:hover {
+  background-color: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+@media (max-width: 639px) {
+  .tiptap-editor .ProseMirror .folio-image-handle {
+    width: 18px;
+    height: 18px;
+  }
+  .tiptap-editor .ProseMirror .folio-image-handle-nw {
+    top: -8px;
+    left: -8px;
+  }
+  .tiptap-editor .ProseMirror .folio-image-handle-ne {
+    top: -8px;
+    right: -8px;
+  }
+  .tiptap-editor .ProseMirror .folio-image-handle-sw {
+    bottom: -8px;
+    left: -8px;
+  }
+  .tiptap-editor .ProseMirror .folio-image-handle-se {
+    bottom: -8px;
+    right: -8px;
+  }
+}
+
 /* TipTap Tables */
 .tiptap-editor .ProseMirror table {
   border-collapse: collapse;
