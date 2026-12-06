@@ -5,6 +5,7 @@ import {
   BookOpen,
   Cloud,
   CloudOff,
+  Contrast,
   Folder as FolderIcon,
   FolderPlus,
   Moon,
@@ -41,7 +42,7 @@ import {
   subscribeToRealtimeSync,
   syncWithSupabase,
 } from './services/syncService';
-import type { Folder, FolderFilter, MobileTab, Note, SyncStatus } from './types/note';
+import type { Folder, FolderFilter, MobileTab, Note, SyncStatus, ThemeMode } from './types/note';
 import {
   computeWordCountAndReadingTime,
   formatArchiveRemaining,
@@ -67,12 +68,19 @@ import {
 const FONT_SCALE_STORAGE_KEY = 'folio-font-scale';
 const THEME_STORAGE_KEY = 'folio-theme';
 
-function loadInitialTheme(): boolean {
-  if (typeof window === 'undefined') return false;
+const THEME_ORDER: ThemeMode[] = ['light', 'silver', 'dark'];
+
+const THEME_META: Record<ThemeMode, { label: string; nextLabel: string; metaColor: string }> = {
+  light: { label: 'Editorial Light', nextLabel: 'Silver Gray', metaColor: '#FAF8F4' },
+  silver: { label: 'Silver Gray', nextLabel: 'AMOLED Dark', metaColor: '#E4E7EC' },
+  dark: { label: 'AMOLED Dark', nextLabel: 'Editorial Light', metaColor: '#000000' },
+};
+
+function loadInitialTheme(): ThemeMode {
+  if (typeof window === 'undefined') return 'light';
   const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-  if (saved === 'dark') return true;
-  if (saved === 'light') return false;
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+  if (saved === 'dark' || saved === 'light' || saved === 'silver') return saved;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
 function loadInitialFontScale(): number {
@@ -96,7 +104,7 @@ export function App() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [syncError, setSyncError] = useState<string | null>(null);
   const [fontScale, setFontScale] = useState<number>(loadInitialFontScale);
-  const [isDarkMode, setIsDarkMode] = useState<boolean>(loadInitialTheme);
+  const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme);
 
   // Mobile stack navigation
   const [mobileTab, setMobileTab] = useState<MobileTab>('notes');
@@ -348,23 +356,35 @@ export function App() {
     };
   }, [reloadFromDb, triggerSync, flushPendingSave]);
 
-  // Apply dark mode class, theme-color meta, and persist to localStorage
+  // Apply theme class, theme-color meta, and persist to localStorage
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDarkMode);
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    document.documentElement.classList.toggle('silver', theme === 'silver');
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', isDarkMode ? '#000000' : '#FAF8F4');
+      metaTheme.setAttribute('content', THEME_META[theme].metaColor);
     }
     try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, isDarkMode ? 'dark' : 'light');
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {
       // Ignore storage errors
     }
-  }, [isDarkMode]);
+  }, [theme]);
 
-  const handleToggleDarkMode = useCallback(() => {
-    setIsDarkMode((prev) => !prev);
+  const handleCycleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const idx = THEME_ORDER.indexOf(prev);
+      return THEME_ORDER[(idx + 1) % THEME_ORDER.length];
+    });
   }, []);
+
+  const renderThemeIcon = (mode: ThemeMode) => {
+    if (mode === 'dark') return <Moon className="w-4 h-4" />;
+    if (mode === 'silver') return <Contrast className="w-4 h-4 text-[var(--accent-strong)]" />;
+    return <Sun className="w-4 h-4" />;
+  };
+
+  const themeButtonTitle = `Theme: ${THEME_META[theme].label} (click for ${THEME_META[theme].nextLabel})`;
 
   // Apply global root font scale & persist to localStorage
   useEffect(() => {
@@ -807,11 +827,12 @@ export function App() {
               />
               <button
                 type="button"
-                onClick={handleToggleDarkMode}
+                onClick={handleCycleTheme}
                 className="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
-                title={isDarkMode ? 'Switch to Light theme' : 'Switch to AMOLED Dark theme'}
+                title={themeButtonTitle}
+                aria-label={themeButtonTitle}
               >
-                {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                {renderThemeIcon(theme)}
               </button>
               <button
                 type="button"
@@ -1034,11 +1055,12 @@ export function App() {
                   />
                   <button
                     type="button"
-                    onClick={handleToggleDarkMode}
+                    onClick={handleCycleTheme}
                     className="p-2 md:p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
-                    title={isDarkMode ? 'Switch to Light theme' : 'Switch to AMOLED Dark theme'}
+                    title={themeButtonTitle}
+                    aria-label={themeButtonTitle}
                   >
-                    {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                    {renderThemeIcon(theme)}
                   </button>
                   {activeNote.deleted ? (
                     <>
@@ -1231,11 +1253,12 @@ export function App() {
                 />
                 <button
                   type="button"
-                  onClick={handleToggleDarkMode}
+                  onClick={handleCycleTheme}
                   className="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
-                  title={isDarkMode ? 'Switch to Light theme' : 'Switch to AMOLED Dark theme'}
+                  title={themeButtonTitle}
+                  aria-label={themeButtonTitle}
                 >
-                  {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                  {renderThemeIcon(theme)}
                 </button>
               </div>
             </div>
@@ -1296,7 +1319,7 @@ export function App() {
         onClose={() => setIsPaletteOpen(false)}
         notes={notes}
         folders={folders}
-        isDarkMode={isDarkMode}
+        theme={theme}
         onSelectNote={(id) => {
           void handleSelectNote(id);
           setMobileEditorOpen(true);
@@ -1308,7 +1331,7 @@ export function App() {
         }}
         onCreateNote={handleCreateNote}
         onCreateFolder={() => setFolderModal({ open: true })}
-        onToggleDarkMode={handleToggleDarkMode}
+        onSelectTheme={setTheme}
         onTriggerSync={handleManualSync}
       />
 

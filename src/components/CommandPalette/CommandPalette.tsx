@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Archive,
+  Contrast,
   FileText,
   Folder as FolderIcon,
   FolderPlus,
@@ -11,7 +12,7 @@ import {
   Sun,
   RefreshCw,
 } from 'lucide-react';
-import type { Folder, FolderFilter, Note } from '../../types/note';
+import type { Folder, FolderFilter, Note, ThemeMode } from '../../types/note';
 import { stripHtml } from '../../utils/text';
 
 interface CommandPaletteProps {
@@ -19,12 +20,12 @@ interface CommandPaletteProps {
   onClose: () => void;
   notes: Note[];
   folders: Folder[];
-  isDarkMode: boolean;
+  theme: ThemeMode;
   onSelectNote: (id: string) => void;
   onSelectFolderFilter: (filter: FolderFilter) => void;
   onCreateNote: () => void;
   onCreateFolder: () => void;
-  onToggleDarkMode: () => void;
+  onSelectTheme: (theme: ThemeMode) => void;
   onTriggerSync: () => void;
 }
 
@@ -41,12 +42,12 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
   onClose,
   notes,
   folders,
-  isDarkMode,
+  theme,
   onSelectNote,
   onSelectFolderFilter,
   onCreateNote,
   onCreateFolder,
-  onToggleDarkMode,
+  onSelectTheme,
   onTriggerSync,
 }) => {
   const [query, setQuery] = useState('');
@@ -79,21 +80,51 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
           onCreateFolder();
         },
       },
-      {
-        id: 'action-toggle-theme',
-        group: 'Actions',
-        label: isDarkMode ? 'Switch to Editorial Light Theme' : 'Switch to AMOLED Dark Theme',
-        sublabel: isDarkMode ? 'Warm alabaster daylight view' : 'True pitch-black #000000 OLED view',
-        icon: isDarkMode ? (
-          <Sun className="w-4 h-4 text-[var(--accent-strong)]" />
-        ) : (
-          <Moon className="w-4 h-4 text-[var(--accent-strong)]" />
-        ),
-        onSelect: () => {
-          onToggleDarkMode();
-          onClose();
-        },
-      },
+      ...(theme !== 'light'
+        ? [
+            {
+              id: 'action-theme-light',
+              group: 'Actions' as const,
+              label: 'Switch to Editorial Light Theme',
+              sublabel: 'Warm alabaster daylight view',
+              icon: <Sun className="w-4 h-4 text-[var(--accent-strong)]" />,
+              onSelect: () => {
+                onSelectTheme('light');
+                onClose();
+              },
+            },
+          ]
+        : []),
+      ...(theme !== 'silver'
+        ? [
+            {
+              id: 'action-theme-silver',
+              group: 'Actions' as const,
+              label: 'Switch to Silver Gray Theme',
+              sublabel: 'Cool metallic silver-gray UI with steel-blue accents',
+              icon: <Contrast className="w-4 h-4 text-[var(--accent-strong)]" />,
+              onSelect: () => {
+                onSelectTheme('silver');
+                onClose();
+              },
+            },
+          ]
+        : []),
+      ...(theme !== 'dark'
+        ? [
+            {
+              id: 'action-theme-dark',
+              group: 'Actions' as const,
+              label: 'Switch to AMOLED Dark Theme',
+              sublabel: 'True pitch-black #000000 OLED view',
+              icon: <Moon className="w-4 h-4 text-[var(--accent-strong)]" />,
+              onSelect: () => {
+                onSelectTheme('dark');
+                onClose();
+              },
+            },
+          ]
+        : []),
       {
         id: 'action-sync',
         group: 'Actions',
@@ -189,10 +220,10 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
     query,
     notes,
     folders,
-    isDarkMode,
+    theme,
     onCreateNote,
     onCreateFolder,
-    onToggleDarkMode,
+    onSelectTheme,
     onTriggerSync,
     onSelectFolderFilter,
     onSelectNote,

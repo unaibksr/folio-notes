@@ -56,6 +56,30 @@
     --shadow-elevated: 0 20px 48px -10px rgba(0, 0, 0, 0.92), 0 0 0 1px rgba(255, 255, 255, 0.07);
   }
 
+  html.silver {
+    color-scheme: light;
+    /* Cool Metallic Silver-Gray Theme */
+    --bg-primary: #E4E7EC;
+    --bg-secondary: #D8DCE3;
+    --bg-tertiary: #C9CFD9;
+    --bg-elevated: #F1F3F6;
+    --text-primary: #111827;
+    --text-secondary: #1F2937;
+    --text-muted: #4B5563;
+    --accent: #3B5B8C;
+    --accent-strong: #25416E;
+    --accent-soft: rgba(59, 91, 140, 0.13);
+    --accent-glow: rgba(59, 91, 140, 0.24);
+    --border-color: #BCC3CF;
+    --border-subtle: #CDD3DD;
+    --quote-bg: rgba(59, 91, 140, 0.08);
+    --label-bg: rgba(37, 65, 110, 0.11);
+    --label-color: #25416E;
+    --code-bg: #D1D6E0;
+    --shadow-card: 0 1px 2px rgba(17, 24, 39, 0.06), 0 4px 12px rgba(17, 24, 39, 0.04);
+    --shadow-elevated: 0 16px 38px -8px rgba(17, 24, 39, 0.18), 0 2px 6px rgba(17, 24, 39, 0.07);
+  }
+
   html,
   body,
   #root {
@@ -94,6 +118,13 @@
 .book-paper-bg {
   position: relative;
   background-color: var(--bg-primary);
+}
+
+html.silver .book-paper-bg {
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.45), transparent 65%),
+    radial-gradient(ellipse at 50% 100%, rgba(59, 91, 140, 0.06), transparent 60%);
+  background-repeat: no-repeat;
 }
 
 /* Elevated surfaces & cards */
@@ -433,6 +464,67 @@ html.dark .tiptap-editor .ProseMirror a {
 
 html.dark .tiptap-editor .ProseMirror .folio-bracket-text {
   color: #4ade80;
+}
+
+/* Silver Gray mode prose contrast overrides */
+html.silver .tiptap-editor .ProseMirror h1 {
+  color: #6D28D9;
+  border-bottom-color: rgba(109, 40, 217, 0.28);
+}
+
+html.silver .tiptap-editor .ProseMirror h2 {
+  color: #0F766E;
+}
+
+html.silver .tiptap-editor .ProseMirror h3 {
+  color: #1D4ED8;
+}
+
+html.silver .tiptap-editor .ProseMirror strong,
+html.silver .tiptap-editor .ProseMirror b {
+  color: #0F172A;
+}
+
+html.silver .tiptap-editor .ProseMirror em,
+html.silver .tiptap-editor .ProseMirror i {
+  color: #9D174D;
+}
+
+html.silver .tiptap-editor .ProseMirror u {
+  color: #047857;
+  text-decoration-color: rgba(4, 120, 87, 0.55);
+}
+
+html.silver .tiptap-editor .ProseMirror s,
+html.silver .tiptap-editor .ProseMirror del {
+  color: #B91C1C;
+  text-decoration-color: rgba(185, 28, 28, 0.55);
+}
+
+html.silver .tiptap-editor .ProseMirror blockquote {
+  border-left-color: var(--accent);
+  color: #1E3A5F;
+}
+
+html.silver .tiptap-editor .ProseMirror code {
+  background-color: var(--code-bg);
+  border-color: var(--border-color);
+  color: #3730A3;
+}
+
+html.silver .tiptap-editor .ProseMirror pre code {
+  background: none;
+  border: none;
+  color: var(--text-primary);
+}
+
+html.silver .tiptap-editor .ProseMirror a {
+  color: #25416E;
+  text-decoration-color: rgba(37, 65, 110, 0.5);
+}
+
+html.silver .tiptap-editor .ProseMirror .folio-bracket-text {
+  color: #047857;
 }
 
 @media (max-width: 639px) {

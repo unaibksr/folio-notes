@@ -28,3 +28,5 @@ export interface Folder {
 export type FolderFilter = 'all' | 'unfiled' | 'archive' | string;
 
 export type MobileTab = 'notes' | 'folders' | 'search';
+
+export type ThemeMode = 'light' | 'silver' | 'dark';
