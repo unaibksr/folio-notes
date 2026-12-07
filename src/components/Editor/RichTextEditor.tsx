@@ -23,6 +23,7 @@ import { MathBlock, MathInline, type MathEditDetail } from '../../editor/extensi
 import {
   cleanPastedHtml,
   cleanPastedText,
+  hasRichHtmlFormatting,
   htmlToMarkdown,
   looksLikeMarkdown,
   markdownToHtml,
@@ -130,7 +131,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     editable: !readOnly,
     extensions: [
       StarterKit.configure({
-        heading: { levels: [1, 2, 3] },
+        heading: { levels: [1, 2, 3, 4, 5, 6] },
         link: {
           openOnClick: false,
           HTMLAttributes: {
@@ -196,10 +197,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           return true;
         }
 
-        // 2. Clean pasted HTML (strip <meta>, empty <p>, inline spacing, and spaced meta refs)
+        // 2. Clean pasted HTML or convert Markdown from plain text
         const html = clipboard.getData('text/html');
         const rawText = clipboard.getData('text/plain');
-        if (html && ed) {
+        const cleanedText = rawText ? cleanPastedText(rawText) : '';
+        const shouldUseHtml =
+          Boolean(html) && (hasRichHtmlFormatting(html) || !looksLikeMarkdown(cleanedText));
+
+        if (shouldUseHtml && ed) {
           event.preventDefault();
           ed.chain()
             .focus()
@@ -212,11 +217,10 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         }
 
         // 3. Smart Paste: clean spaces on meta references and convert Markdown/LaTeX
-        if (!html && rawText && ed) {
-          const cleaned = cleanPastedText(rawText);
-          if (looksLikeMarkdown(cleaned)) {
+        if (cleanedText && ed) {
+          if (looksLikeMarkdown(cleanedText)) {
             event.preventDefault();
-            const convertedHtml = markdownToHtml(cleaned);
+            const convertedHtml = markdownToHtml(cleanedText);
             ed.chain()
               .focus()
               .insertContent(convertedHtml, {
@@ -226,9 +230,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             removeEmptyParagraphs(ed);
             return true;
           }
-          if (cleaned !== rawText) {
+          if (cleanedText !== rawText) {
             event.preventDefault();
-            ed.chain().focus().insertContent(cleaned).run();
+            ed.chain().focus().insertContent(cleanedText).run();
             removeEmptyParagraphs(ed);
             return true;
           }

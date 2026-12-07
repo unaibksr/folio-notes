@@ -91,8 +91,11 @@ export function cleanPastedText(text: string): string {
     .replace(/\[\[\s*([^\]]+?)\s*\]\]/g, (_, inner: string) => `[[${inner.trim()}]]`)
     // Remove spaces inside single-bracket citation/meta refs: [ 1 ] or [ ref ] -> [1] / [ref]
     .replace(/\[\s+([^\]]+?)\s+\]/g, (_, inner: string) => `[${inner.trim()}]`)
-    // Remove space after # or @ in pasted tag/mention meta references: "# tag" -> "#tag", "@ user" -> "@user"
-    .replace(/(^|\s)([#@])\s+([A-Za-z0-9_-]+)/g, '$1$2$3')
+    // Remove space after # or @ in inline pasted tag/mention meta references, never at start of a line (headings)
+    .replace(/([^\s\n#])([ \t]+)([#@])[ \t]+([A-Za-z0-9_-]+)/g, '$1$2$3$4')
+    // Convert ChatGPT/Gemini LaTeX delimiters \(...\) and \[...\] to $...$ and $$...$$
+    .replace(/\\\[([\s\S]+?)\\\]/g, (_, inner: string) => `\n$$\n${inner.trim()}\n$$\n`)
+    .replace(/\\\(([^\n]+?)\\\)/g, (_, inner: string) => `$${inner.trim()}$`)
     // Remove stray spaces around slashes in URLs: "https://example.com / path" -> "https://example.com/path"
     .replace(/(https?:\/\/[^\s]+?)\s+\/\s+([^\s]+)/g, '$1/$2')
     // Collapse multiple horizontal spaces (preserving leading list indentation) and trim line endings
@@ -143,18 +146,35 @@ export function cleanPastedHtml(html: string, stripAllStyles = true): string {
     .trim();
 }
 
+export function hasRichHtmlFormatting(html: string): boolean {
+  if (!html) return false;
+  return (
+    /<(?:h[1-6]|strong|b|em|i|u|s|del|ul|ol|li|table|blockquote|pre|code|a|hr|img)\b/i.test(html) ||
+    /font-weight\s*:\s*(?:bold|bolder|[5-9]\d{2})/i.test(html) ||
+    /font-style\s*:\s*italic/i.test(html)
+  );
+}
+
 export function looksLikeMarkdown(text: string): boolean {
   if (!text || text.trim().length < 2) return false;
   const patterns = [
-    /^#{1,6}\s+\S/m, // Headings
+    /^\s*#{1,6}\s+\S/m, // Headings
     /^\s*[-*+]\s+\S/m, // Unordered list
     /^\s*\d+\.\s+\S/m, // Ordered list
     /^\s*>\s+\S/m, // Blockquote
     /```[\s\S]*?```/, // Code fence
-    /\*\*[^*]+\*\*/, // Bold
+    /`[^`\n]+`/, // Inline code
+    /\*\*[^*]+\*\*/, // Bold **...**
+    /__[^_\n]+__/, // Bold __...__
+    /(?:^|[^\w*])\*[^*\s][^*\n]*?\*(?:$|[^\w*])/, // Italic *...*
+    /(?:^|[^\w_])_[^_\s][^_\n]*?_(?:$|[^\w_])/, // Italic _..._
+    /~~[^~\n]+~~/, // Strikethrough
+    /^\s*(?:---|\*\*\*|___)\s*$/m, // Horizontal rule
     /\[[^\]]+\]\([^)]+\)/, // Link
     /\$\$[\s\S]+?\$\$/, // Block math
     /(^|[^\\])\$[^$\n]+\$/, // Inline math
+    /\\\[[\s\S]+?\\\]/, // Block math \[...\]
+    /\\\([^\n]+?\\\)/, // Inline math \(...\)
     /^\|.+\|\s*$/m, // Table
   ];
   return patterns.some((re) => re.test(text));
