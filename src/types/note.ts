@@ -30,3 +30,7 @@ export type FolderFilter = 'all' | 'unfiled' | 'archive' | string;
 export type MobileTab = 'notes' | 'folders' | 'search';
 
 export type ThemeMode = 'light' | 'parchment' | 'silver' | 'forest' | 'dark';
+
+export type WorkspaceScope =
+  | { kind: 'teacher' }
+  | { kind: 'folder'; folderId: string };

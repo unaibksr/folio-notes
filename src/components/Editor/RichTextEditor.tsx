@@ -265,18 +265,18 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     editorRef.current = editor;
   }, [editor]);
 
-  // Keep editor read-only in fullscreen mode
+  // Keep editor read-only in fullscreen or readOnly mode
   useEffect(() => {
     if (!editor) return;
-    editor.setEditable(!isFullscreen);
-  }, [editor, isFullscreen]);
+    editor.setEditable(!isFullscreen && !readOnly);
+  }, [editor, isFullscreen, readOnly]);
 
   // Listen for clicks on KaTeX math nodes to edit them via MathLinkDialog
   useEffect(() => {
     const el = wrapperRef.current;
     if (!el) return;
     const handleEditMath = (e: Event) => {
-      if (isFullscreen) return;
+      if (isFullscreen || readOnly) return;
       const detail = (e as CustomEvent<MathEditDetail>).detail;
       if (!detail) return;
       setDialogMode({
@@ -288,7 +288,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     };
     el.addEventListener('folio:edit-math', handleEditMath);
     return () => el.removeEventListener('folio:edit-math', handleEditMath);
-  }, [isFullscreen]);
+  }, [isFullscreen, readOnly]);
 
   // Load new note content when switching notes or receiving remote/cross-tab sync updates
   useEffect(() => {
@@ -455,10 +455,6 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         ? 'bg-[var(--accent)] text-white'
         : 'text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
     }`;
-
-  useEffect(() => {
-    editor?.setEditable(!readOnly);
-  }, [editor, readOnly]);
 
   return (
     <div ref={wrapperRef} className="relative flex flex-col flex-1 min-h-0">

@@ -11,6 +11,8 @@ interface FolderGridProps {
   onCreateFolder: () => void;
   onEditFolder: (folder: Folder) => void;
   onDeleteFolder: (id: string) => void;
+  isRestrictedScope?: boolean;
+  onOpenScopePrompt?: () => void;
 }
 
 export const FolderGrid: React.FC<FolderGridProps> = ({
@@ -22,6 +24,8 @@ export const FolderGrid: React.FC<FolderGridProps> = ({
   onCreateFolder,
   onEditFolder,
   onDeleteFolder,
+  isRestrictedScope = false,
+  onOpenScopePrompt,
 }) => {
   const allCount = notes.length;
   const unfiledCount = notes.filter((n) => !n.folderId).length;
@@ -42,52 +46,69 @@ export const FolderGrid: React.FC<FolderGridProps> = ({
         >
           Folders
         </h2>
-        <button
-          type="button"
-          onClick={onCreateFolder}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--accent)] text-white shadow-xs cursor-pointer"
-        >
-          <FolderPlus className="w-3.5 h-3.5" />
-          New Folder
-        </button>
+        <div className="flex items-center gap-2">
+          {onOpenScopePrompt && (
+            <button
+              type="button"
+              onClick={onOpenScopePrompt}
+              className="px-3 py-1.5 rounded-xl text-xs font-medium border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-secondary)] cursor-pointer"
+            >
+              Switch
+            </button>
+          )}
+          {!isRestrictedScope && (
+            <button
+              type="button"
+              onClick={onCreateFolder}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--accent)] text-white shadow-xs cursor-pointer"
+            >
+              <FolderPlus className="w-3.5 h-3.5" />
+              New Folder
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        <button
-          type="button"
-          onClick={() => onSelectFilter('all')}
-          className={cardClass(activeFilter === 'all')}
-        >
-          <div className="w-8 h-8 rounded-xl bg-[var(--accent-soft)] flex items-center justify-center mb-2.5">
-            <Layers className="w-4 h-4 text-[var(--accent-strong)]" />
-          </div>
-          <span className="font-semibold text-sm text-[var(--text-primary)]">All Notes</span>
-          <span className="text-xs text-[var(--text-muted)] mt-0.5">{allCount} notes</span>
-        </button>
+        {!isRestrictedScope && (
+          <>
+            <button
+              type="button"
+              onClick={() => onSelectFilter('all')}
+              className={cardClass(activeFilter === 'all')}
+            >
+              <div className="w-8 h-8 rounded-xl bg-[var(--accent-soft)] flex items-center justify-center mb-2.5">
+                <Layers className="w-4 h-4 text-[var(--accent-strong)]" />
+              </div>
+              <span className="font-semibold text-sm text-[var(--text-primary)]">All Notes</span>
+              <span className="text-xs text-[var(--text-muted)] mt-0.5">{allCount} notes</span>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => onSelectFilter('unfiled')}
-          className={cardClass(activeFilter === 'unfiled')}
-        >
-          <div className="w-8 h-8 rounded-xl bg-[var(--bg-tertiary)] flex items-center justify-center mb-2.5">
-            <Inbox className="w-4 h-4 text-[var(--text-secondary)]" />
-          </div>
-          <span className="font-semibold text-sm text-[var(--text-primary)]">Unfiled</span>
-          <span className="text-xs text-[var(--text-muted)] mt-0.5">{unfiledCount} notes</span>
-        </button>
+            <button
+              type="button"
+              onClick={() => onSelectFilter('unfiled')}
+              className={cardClass(activeFilter === 'unfiled')}
+            >
+              <div className="w-8 h-8 rounded-xl bg-[var(--bg-tertiary)] flex items-center justify-center mb-2.5">
+                <Inbox className="w-4 h-4 text-[var(--text-secondary)]" />
+              </div>
+              <span className="font-semibold text-sm text-[var(--text-primary)]">Unfiled</span>
+              <span className="text-xs text-[var(--text-muted)] mt-0.5">{unfiledCount} notes</span>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => onSelectFilter('archive')}
-          className={cardClass(activeFilter === 'archive')}
-        >
-          <div className="w-8 h-8 rounded-xl bg-[var(--bg-tertiary)] flex items-center justify-center mb-2.5">
-            <Archive className="w-4 h-4 text-[var(--text-secondary)]" />
-          </div>
-          <span className="font-semibold text-sm text-[var(--text-primary)]">Archive</span>
-          <span className="text-xs text-[var(--text-muted)] mt-0.5">{archivedCount} notes</span>
-        </button>
+            <button
+              type="button"
+              onClick={() => onSelectFilter('archive')}
+              className={cardClass(activeFilter === 'archive')}
+            >
+              <div className="w-8 h-8 rounded-xl bg-[var(--bg-tertiary)] flex items-center justify-center mb-2.5">
+                <Archive className="w-4 h-4 text-[var(--text-secondary)]" />
+              </div>
+              <span className="font-semibold text-sm text-[var(--text-primary)]">Archive</span>
+              <span className="text-xs text-[var(--text-muted)] mt-0.5">{archivedCount} notes</span>
+            </button>
+          </>
+        )}
 
         {folders.map((folder) => {
           const count = notes.filter((n) => n.folderId === folder.id).length;
@@ -108,30 +129,32 @@ export const FolderGrid: React.FC<FolderGridProps> = ({
                     style={{ color: folder.color }}
                   />
                 </div>
-                <div className="flex items-center gap-0.5">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onEditFolder(folder);
-                    }}
-                    className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]"
-                    title="Rename folder"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteFolder(folder.id);
-                    }}
-                    className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10"
-                    title="Delete folder"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                {!isRestrictedScope && (
+                  <div className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onEditFolder(folder);
+                      }}
+                      className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]"
+                      title="Rename folder"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteFolder(folder.id);
+                      }}
+                      className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10"
+                      title="Delete folder"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
               <span className="font-semibold text-sm text-[var(--text-primary)] line-clamp-1">
                 {folder.name}

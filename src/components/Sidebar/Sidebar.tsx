@@ -44,6 +44,9 @@ interface SidebarProps {
   onEditFolder: (folder: Folder) => void;
   onDeleteFolder: (id: string) => void;
   onTriggerSync: () => void;
+  isRestrictedScope?: boolean;
+  scopeLabel?: string;
+  onOpenScopePrompt?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -71,6 +74,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onEditFolder,
   onDeleteFolder,
   onTriggerSync,
+  isRestrictedScope = false,
+  scopeLabel,
+  onOpenScopePrompt,
 }) => {
   const folderMap = new Map(folders.map((f) => [f.id, f]));
   const isArchiveView = activeFilter === 'archive';
@@ -148,15 +154,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onCreateNote}
-            title="New Note (Alt+N)"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--accent)] text-white text-xs font-medium hover:opacity-90 active:scale-[0.98] transition-all shadow-xs cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New</span>
-          </button>
+          {!isRestrictedScope && (
+            <button
+              type="button"
+              onClick={onCreateNote}
+              title="New Note (Alt+N)"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--accent)] text-white text-xs font-medium hover:opacity-90 active:scale-[0.98] transition-all shadow-xs cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>New</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onCollapse}
@@ -203,57 +211,68 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Folder Filter Bar */}
       <div className="px-3 pb-2.5 border-b border-[var(--border-color)]">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-          <button
-            type="button"
-            onClick={() => onChangeFilter('all')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition-colors cursor-pointer ${
-              activeFilter === 'all'
-                ? 'bg-[var(--accent)] text-white shadow-xs'
-                : 'bg-[var(--bg-tertiary)]/75 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
-            }`}
-          >
-            <span>All</span>
-            {totalNotesCount > 0 && (
-              <span
-                className={`text-[10px] px-1 rounded-full ${
+          {!isRestrictedScope && (
+            <>
+              <button
+                type="button"
+                onClick={() => onChangeFilter('all')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition-colors cursor-pointer ${
                   activeFilter === 'all'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[var(--bg-elevated)] text-[var(--text-muted)]'
+                    ? 'bg-[var(--accent)] text-white shadow-xs'
+                    : 'bg-[var(--bg-tertiary)]/75 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
                 }`}
               >
-                {totalNotesCount}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeFilter('unfiled')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition-colors cursor-pointer ${
-              activeFilter === 'unfiled'
-                ? 'bg-[var(--accent)] text-white shadow-xs'
-                : 'bg-[var(--bg-tertiary)]/75 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
-            }`}
-          >
-            Unfiled
-          </button>
+                <span>All</span>
+                {totalNotesCount > 0 && (
+                  <span
+                    className={`text-[10px] px-1 rounded-full ${
+                      activeFilter === 'all'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-[var(--bg-elevated)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {totalNotesCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeFilter('unfiled')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition-colors cursor-pointer ${
+                  activeFilter === 'unfiled'
+                    ? 'bg-[var(--accent)] text-white shadow-xs'
+                    : 'bg-[var(--bg-tertiary)]/75 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
+                }`}
+              >
+                Unfiled
+              </button>
+            </>
+          )}
           {folders.map((folder) => {
-            const isSel = activeFilter === folder.id;
+            const isSel = isRestrictedScope || activeFilter === folder.id;
             return (
               <div
                 key={folder.id}
-                className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition-colors cursor-pointer ${
+                className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition-colors ${
+                  isRestrictedScope ? 'cursor-default' : 'cursor-pointer'
+                } ${
                   isSel
                     ? 'bg-[var(--accent)] text-white shadow-xs'
                     : 'bg-[var(--bg-tertiary)]/75 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
                 }`}
-                onClick={() => onChangeFilter(folder.id)}
+                onClick={isRestrictedScope ? undefined : () => onChangeFilter(folder.id)}
               >
                 <span
                   className="w-2 h-2 rounded-full shrink-0"
                   style={{ backgroundColor: isSel ? '#ffffff' : folder.color }}
                 />
                 <span>{folder.name}</span>
-                {isSel && (
+                {isRestrictedScope && totalNotesCount > 0 && (
+                  <span className="text-[10px] px-1 rounded-full bg-white/20 text-white">
+                    {totalNotesCount}
+                  </span>
+                )}
+                {!isRestrictedScope && isSel && (
                   <span className="flex items-center gap-0.5 ml-0.5">
                     <button
                       type="button"
@@ -282,38 +301,52 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             );
           })}
-          <button
-            type="button"
-            onClick={onCreateFolder}
-            className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] shrink-0 transition-colors cursor-pointer"
-            title="New Folder"
-          >
-            <FolderPlus className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeFilter('archive')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition-colors cursor-pointer ${
-              activeFilter === 'archive'
-                ? 'bg-[var(--accent)] text-white shadow-xs'
-                : 'bg-[var(--bg-tertiary)]/75 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
-            }`}
-            title="Archived notes (auto-deleted after 7 days)"
-          >
-            <Archive className="w-3 h-3" />
-            <span>Archive</span>
-            {archivedCount > 0 && (
-              <span
-                className={`text-[10px] px-1 rounded-full ${
-                  activeFilter === 'archive'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[var(--bg-elevated)] text-[var(--text-muted)]'
-                }`}
+          {!isRestrictedScope && (
+            <>
+              <button
+                type="button"
+                onClick={onCreateFolder}
+                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] shrink-0 transition-colors cursor-pointer"
+                title="New Folder"
               >
-                {archivedCount}
-              </span>
-            )}
-          </button>
+                <FolderPlus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeFilter('archive')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition-colors cursor-pointer ${
+                  activeFilter === 'archive'
+                    ? 'bg-[var(--accent)] text-white shadow-xs'
+                    : 'bg-[var(--bg-tertiary)]/75 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
+                }`}
+                title="Archived notes (auto-deleted after 7 days)"
+              >
+                <Archive className="w-3 h-3" />
+                <span>Archive</span>
+                {archivedCount > 0 && (
+                  <span
+                    className={`text-[10px] px-1 rounded-full ${
+                      activeFilter === 'archive'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-[var(--bg-elevated)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {archivedCount}
+                  </span>
+                )}
+              </button>
+            </>
+          )}
+          {onOpenScopePrompt && (
+            <button
+              type="button"
+              onClick={onOpenScopePrompt}
+              className="ml-auto px-2 py-1 rounded-lg text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] shrink-0 transition-colors cursor-pointer"
+              title={scopeLabel ? `Current view: ${scopeLabel} (click to switch)` : 'Switch folder view'}
+            >
+              Switch
+            </button>
+          )}
         </div>
       </div>
 
@@ -355,9 +388,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 ? 'Try a different keyword or tag.'
                 : isArchiveView
                   ? 'Deleted notes stay here for 7 days.'
-                  : 'Create your first note to start writing and syncing.'}
+                  : isRestrictedScope
+                    ? 'No notes in this folder yet.'
+                    : 'Create your first note to start writing and syncing.'}
             </p>
-            {!searchQuery && !isArchiveView && (
+            {!searchQuery && !isArchiveView && !isRestrictedScope && (
               <button
                 type="button"
                 onClick={onCreateNote}
@@ -383,6 +418,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       note={note}
                       folder={note.folderId ? folderMap.get(note.folderId) : undefined}
                       isActive={note.id === activeNoteId}
+                      readOnly={isRestrictedScope}
                       searchQuery={searchQuery}
                       onSelect={onSelectNote}
                       onTogglePin={onTogglePin}
@@ -408,6 +444,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       folder={note.folderId ? folderMap.get(note.folderId) : undefined}
                       isActive={note.id === activeNoteId}
                       isArchived={isArchiveView}
+                      readOnly={isRestrictedScope}
                       searchQuery={searchQuery}
                       onSelect={onSelectNote}
                       onTogglePin={onTogglePin}

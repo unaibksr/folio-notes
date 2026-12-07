@@ -9,6 +9,7 @@ interface NoteCardProps {
   folder?: Folder;
   isActive: boolean;
   isArchived?: boolean;
+  readOnly?: boolean;
   searchQuery: string;
   onSelect: (id: string) => void;
   onTogglePin: (id: string, e: React.MouseEvent) => void;
@@ -21,6 +22,7 @@ export const NoteCard: React.FC<NoteCardProps> = memo(({
   folder,
   isActive,
   isArchived = false,
+  readOnly = false,
   searchQuery,
   onSelect,
   onTogglePin,
@@ -39,7 +41,7 @@ export const NoteCard: React.FC<NoteCardProps> = memo(({
   );
 
   const handleTouchStart = (e: React.TouchEvent) => {
-    if (isArchived) return;
+    if (isArchived || readOnly) return;
     startXRef.current = e.touches[0].clientX;
     startYRef.current = e.touches[0].clientY;
     swipingRef.current = false;
@@ -122,45 +124,53 @@ export const NoteCard: React.FC<NoteCardProps> = memo(({
               query={searchQuery}
             />
           </h3>
-          <div className="flex items-center gap-0.5 shrink-0 -mr-1 -mt-0.5">
-            {isArchived ? (
+          {!readOnly ? (
+            <div className="flex items-center gap-0.5 shrink-0 -mr-1 -mt-0.5">
+              {isArchived ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRestore?.(note.id, e);
+                  }}
+                  className="p-1.5 sm:p-1 rounded-md text-[var(--text-muted)] opacity-85 sm:opacity-70 sm:group-hover:opacity-100 hover:text-[var(--accent-strong)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer"
+                  title="Restore note"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={(e) => onTogglePin(note.id, e)}
+                  className={`p-1.5 sm:p-1 rounded-md transition-all cursor-pointer ${
+                    note.pinned
+                      ? 'text-[var(--accent-strong)] opacity-100'
+                      : 'text-[var(--text-muted)] opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]'
+                  }`}
+                  title={note.pinned ? 'Unpin note' : 'Pin note'}
+                >
+                  <Pin className={`w-3.5 h-3.5 ${note.pinned ? 'fill-current' : ''}`} />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onRestore?.(note.id, e);
+                  onDelete(note.id);
                 }}
-                className="p-1.5 sm:p-1 rounded-md text-[var(--text-muted)] opacity-85 sm:opacity-70 sm:group-hover:opacity-100 hover:text-[var(--accent-strong)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer"
-                title="Restore note"
+                className="p-1.5 sm:p-1 rounded-md text-[var(--text-muted)] opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:text-red-500 hover:bg-red-500/10 transition-all cursor-pointer inline-flex"
+                title={isArchived ? 'Delete permanently' : 'Move to Archive'}
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <Trash2 className="w-3.5 h-3.5" />
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={(e) => onTogglePin(note.id, e)}
-                className={`p-1.5 sm:p-1 rounded-md transition-all cursor-pointer ${
-                  note.pinned
-                    ? 'text-[var(--accent-strong)] opacity-100'
-                    : 'text-[var(--text-muted)] opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]'
-                }`}
-                title={note.pinned ? 'Unpin note' : 'Pin note'}
-              >
-                <Pin className={`w-3.5 h-3.5 ${note.pinned ? 'fill-current' : ''}`} />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete(note.id);
-              }}
-              className="p-1.5 sm:p-1 rounded-md text-[var(--text-muted)] opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:text-red-500 hover:bg-red-500/10 transition-all cursor-pointer inline-flex"
-              title={isArchived ? 'Delete permanently' : 'Move to Archive'}
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
+            </div>
+          ) : (
+            note.pinned && (
+              <span className="shrink-0 text-[var(--accent-strong)] p-1" title="Pinned">
+                <Pin className="w-3.5 h-3.5 fill-current" />
+              </span>
+            )
+          )}
         </div>
 
         <p className="mt-1 text-xs text-[var(--text-muted)] line-clamp-2 leading-relaxed">

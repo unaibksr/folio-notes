@@ -6,12 +6,14 @@ interface BottomNavProps {
   activeTab: MobileTab;
   onChangeTab: (tab: MobileTab) => void;
   onNewNote: () => void;
+  canCreate?: boolean;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeTab,
   onChangeTab,
   onNewNote,
+  canCreate = true,
 }) => {
   const itemClass = (tab: MobileTab) =>
     `flex flex-col items-center justify-center gap-0.5 flex-1 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
@@ -49,16 +51,18 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         <span>Folders</span>
       </button>
 
-      <div className="flex-1 flex justify-center">
-        <button
-          type="button"
-          onClick={onNewNote}
-          className="w-11 h-11 -mt-4 rounded-full bg-[var(--accent)] text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform cursor-pointer ring-4 ring-[var(--bg-primary)]"
-          title="New Note"
-        >
-          <Plus className="w-5 h-5" />
-        </button>
-      </div>
+      {canCreate && (
+        <div className="flex-1 flex justify-center">
+          <button
+            type="button"
+            onClick={onNewNote}
+            className="w-11 h-11 -mt-4 rounded-full bg-[var(--accent)] text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform cursor-pointer ring-4 ring-[var(--bg-primary)]"
+            title="New Note"
+          >
+            <Plus className="w-5 h-5" />
+          </button>
+        </div>
+      )}
 
       <button
         type="button"

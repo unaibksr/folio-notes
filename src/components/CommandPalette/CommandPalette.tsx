@@ -29,6 +29,7 @@ interface CommandPaletteProps {
   onCreateFolder: () => void;
   onSelectTheme: (theme: ThemeMode) => void;
   onTriggerSync: () => void;
+  isRestrictedScope?: boolean;
 }
 
 interface PaletteItem {
@@ -51,6 +52,7 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
   onCreateFolder,
   onSelectTheme,
   onTriggerSync,
+  isRestrictedScope = false,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -60,28 +62,32 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
     const list: PaletteItem[] = [];
 
     const actions: PaletteItem[] = [
-      {
-        id: 'action-new-note',
-        group: 'Actions',
-        label: 'Create New Note',
-        sublabel: 'Start a fresh note (Alt+N)',
-        icon: <Plus className="w-4 h-4 text-[var(--accent-strong)]" />,
-        onSelect: () => {
-          onCreateNote();
-          onClose();
-        },
-      },
-      {
-        id: 'action-new-folder',
-        group: 'Actions',
-        label: 'Create New Folder',
-        sublabel: 'Organize notes into a color-coded folder',
-        icon: <FolderPlus className="w-4 h-4 text-[var(--accent-strong)]" />,
-        onSelect: () => {
-          onClose();
-          onCreateFolder();
-        },
-      },
+      ...(!isRestrictedScope
+        ? [
+            {
+              id: 'action-new-note',
+              group: 'Actions' as const,
+              label: 'Create New Note',
+              sublabel: 'Start a fresh note (Alt+N)',
+              icon: <Plus className="w-4 h-4 text-[var(--accent-strong)]" />,
+              onSelect: () => {
+                onCreateNote();
+                onClose();
+              },
+            },
+            {
+              id: 'action-new-folder',
+              group: 'Actions' as const,
+              label: 'Create New Folder',
+              sublabel: 'Organize notes into a color-coded folder',
+              icon: <FolderPlus className="w-4 h-4 text-[var(--accent-strong)]" />,
+              onSelect: () => {
+                onClose();
+                onCreateFolder();
+              },
+            },
+          ]
+        : []),
       ...(theme !== 'light'
         ? [
             {
@@ -177,36 +183,40 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
     }
 
     const folderItems: PaletteItem[] = [
-      {
-        id: 'folder-all',
-        group: 'Folders',
-        label: 'Filter: All Notes',
-        icon: <Layers className="w-4 h-4 text-[var(--accent-strong)]" />,
-        onSelect: () => {
-          onSelectFolderFilter('all');
-          onClose();
-        },
-      },
-      {
-        id: 'folder-unfiled',
-        group: 'Folders',
-        label: 'Filter: Unfiled Notes',
-        icon: <FolderIcon className="w-4 h-4 text-[var(--text-muted)]" />,
-        onSelect: () => {
-          onSelectFolderFilter('unfiled');
-          onClose();
-        },
-      },
-      {
-        id: 'folder-archive',
-        group: 'Folders',
-        label: 'Filter: Archive (Deleted Notes)',
-        icon: <Archive className="w-4 h-4 text-[var(--text-muted)]" />,
-        onSelect: () => {
-          onSelectFolderFilter('archive');
-          onClose();
-        },
-      },
+      ...(!isRestrictedScope
+        ? [
+            {
+              id: 'folder-all',
+              group: 'Folders' as const,
+              label: 'Filter: All Notes',
+              icon: <Layers className="w-4 h-4 text-[var(--accent-strong)]" />,
+              onSelect: () => {
+                onSelectFolderFilter('all');
+                onClose();
+              },
+            },
+            {
+              id: 'folder-unfiled',
+              group: 'Folders' as const,
+              label: 'Filter: Unfiled Notes',
+              icon: <FolderIcon className="w-4 h-4 text-[var(--text-muted)]" />,
+              onSelect: () => {
+                onSelectFolderFilter('unfiled');
+                onClose();
+              },
+            },
+            {
+              id: 'folder-archive',
+              group: 'Folders' as const,
+              label: 'Filter: Archive (Deleted Notes)',
+              icon: <Archive className="w-4 h-4 text-[var(--text-muted)]" />,
+              onSelect: () => {
+                onSelectFolderFilter('archive');
+                onClose();
+              },
+            },
+          ]
+        : []),
       ...folders.map((f) => ({
         id: `folder-${f.id}`,
         group: 'Folders' as const,
@@ -260,6 +270,7 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
     onSelectFolderFilter,
     onSelectNote,
     onClose,
+    isRestrictedScope,
   ]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
