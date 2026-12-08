@@ -142,6 +142,13 @@
     touch-action: manipulation;
   }
 
+  html.fullscreen-mode,
+  html.fullscreen-mode body,
+  html.fullscreen-mode #root {
+    overscroll-behavior: none;
+    overscroll-behavior-y: none;
+  }
+
   ::selection {
     background-color: var(--accent-glow);
     color: var(--text-primary);

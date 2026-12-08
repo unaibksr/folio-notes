@@ -450,6 +450,15 @@ export function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFullscreen, isPaletteOpen, folderModal.open]);
 
+  // Prevent browser pull-to-refresh while viewing notes in fullscreen
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('fullscreen-mode', isFullscreen);
+    return () => {
+      root.classList.remove('fullscreen-mode');
+    };
+  }, [isFullscreen]);
+
   const noteSearchIndex = useMemo(() => {
     const map = new Map<string, string>();
     for (const n of notes) {
