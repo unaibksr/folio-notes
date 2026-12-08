@@ -77,13 +77,14 @@ function buildDecorations(doc: ProseMirrorNode): DecorationSet {
         );
       }
 
-      const pipeRegex = /\|[^|\n]+\|/g;
-      while ((match = pipeRegex.exec(node.text)) !== null) {
+      const singleQuoteRegex =
+        /(?<![A-Za-z0-9_])(?:'(?:[^'\n]|'(?=[A-Za-z0-9_]))+'|\u2018(?:[^\u2019\n]|\u2019(?=[A-Za-z0-9_]))+\u2019)(?![A-Za-z0-9_])/g;
+      while ((match = singleQuoteRegex.exec(node.text)) !== null) {
         const from = pos + match.index;
         const to = from + match[0].length;
         decorations.push(
           Decoration.inline(from, to, {
-            class: 'folio-pipe-text',
+            class: 'folio-single-quote-text',
           })
         );
       }
