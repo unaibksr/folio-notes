@@ -54,6 +54,7 @@ import {
   stripHtml,
 } from './utils/text';
 import { Sidebar } from './components/Sidebar/Sidebar';
+import { RobotHelper } from './components/AI/RobotHelper';
 import { RichTextEditor } from './components/Editor/RichTextEditor';
 import { CommandPalette } from './components/CommandPalette/CommandPalette';
 import { FolderModal } from './components/Folders/FolderModal';
@@ -1099,7 +1100,7 @@ export function App() {
 
       {/* Main Editor Pane */}
       <main
-        className={`flex-1 flex flex-col min-w-0 h-full ${
+        className={`relative flex-1 flex flex-col min-w-0 h-full ${
           mobileEditorOpen ? 'flex' : 'hidden md:flex'
         }`}
       >
@@ -1380,6 +1381,15 @@ export function App() {
                 </div>
               </footer>
             )}
+
+            {/* Bottom-Left AI Robot Helper */}
+            <RobotHelper
+              noteId={activeNote.id}
+              noteTitle={activeNote.title}
+              noteTopic={activeNote.folderId ? folderMap.get(activeNote.folderId)?.name : undefined}
+              noteContent={stripHtml(activeNote.content)}
+              isFullscreen={isFullscreen}
+            />
           </>
         ) : (
           <div className="flex-1 flex flex-col relative p-6 sm:p-10">
