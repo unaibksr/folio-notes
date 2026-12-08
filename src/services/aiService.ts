@@ -38,6 +38,7 @@ const FREE_AI_ENDPOINT = 'https://text.pollinations.ai/openai';
 const FREE_AI_MODEL = 'openai-fast';
 const MAX_NOTE_CHARS_ONLINE = 24000;
 const MAX_NOTE_CHARS_OFFLINE = 4000;
+const MAX_FREE_AI_TOTAL_CHARS = 14000;
 
 export function getAiMode(): AiMode {
   try {
@@ -105,6 +106,46 @@ function buildSystemInstruction(
   ].join('\n');
 }
 
+function buildFreeAiMessages(
+  noteContext: AiNoteContext,
+  messages: AiMessage[],
+  prompt: string
+): Array<{ role: 'system' | 'user' | 'assistant'; content: string }> {
+  const safePrompt =
+    prompt.length > 2500 ? `${prompt.slice(0, 2500)}…` : prompt;
+
+  // Keep up to last 6 turns within a 3,000-char budget for history
+  const recentHistory: Array<{ role: 'user' | 'assistant'; content: string }> =
+    [];
+  let historyChars = 0;
+  for (let i = messages.length - 1; i >= 0 && recentHistory.length < 6; i--) {
+    const m = messages[i];
+    const text =
+      m.content.length > 1000 ? `${m.content.slice(0, 1000)}…` : m.content;
+    if (historyChars + text.length > 3000) break;
+    recentHistory.unshift({ role: m.role, content: text });
+    historyChars += text.length;
+  }
+
+  const baseSystemLen = buildSystemInstruction(
+    { ...noteContext, content: '' },
+    0
+  ).length;
+  const remainingForNote = Math.max(
+    1000,
+    MAX_FREE_AI_TOTAL_CHARS - baseSystemLen - historyChars - safePrompt.length
+  );
+
+  return [
+    {
+      role: 'system',
+      content: buildSystemInstruction(noteContext, remainingForNote),
+    },
+    ...recentHistory,
+    { role: 'user', content: safePrompt },
+  ];
+}
+
 async function callGeminiDirect(
   apiKey: string,
   prompt: string,
@@ -165,17 +206,7 @@ async function callFreeAiDirect(
   messages: AiMessage[],
   noteContext: AiNoteContext
 ): Promise<string> {
-  const chatMessages = [
-    {
-      role: 'system',
-      content: buildSystemInstruction(noteContext, MAX_NOTE_CHARS_ONLINE),
-    },
-    ...messages.slice(-12).map((m) => ({
-      role: m.role,
-      content: m.content,
-    })),
-    { role: 'user', content: prompt },
-  ];
+  const chatMessages = buildFreeAiMessages(noteContext, messages, prompt);
 
   const response = await fetch(FREE_AI_ENDPOINT, {
     method: 'POST',

@@ -25,6 +25,7 @@ interface RequestPayload {
 }
 
 const MAX_NOTE_CHARS = 24000;
+const MAX_FREE_AI_TOTAL_CHARS = 14000;
 const GEMINI_MODEL = "gemini-2.5-flash";
 const FREE_AI_ENDPOINT = "https://text.pollinations.ai/openai";
 const FREE_AI_MODEL = "openai-fast";
@@ -40,13 +41,16 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function buildSystemInstruction(noteContext?: NoteContext): string {
+function buildSystemInstruction(
+  noteContext?: NoteContext,
+  maxChars = MAX_NOTE_CHARS
+): string {
   const noteTitle = (noteContext?.title ?? "").trim() || "Untitled Note";
   const noteTopic = (noteContext?.topic ?? "").trim() || "General";
   const rawContent = (noteContext?.content ?? "").trim();
   const noteContent =
-    rawContent.length > MAX_NOTE_CHARS
-      ? `${rawContent.slice(0, MAX_NOTE_CHARS)}\n\n[Note truncated for length]`
+    rawContent.length > maxChars
+      ? `${rawContent.slice(0, maxChars)}\n\n[Note truncated for length]`
       : rawContent;
 
   return [
@@ -62,6 +66,48 @@ function buildSystemInstruction(noteContext?: NoteContext): string {
     `Folder / Topic: ${noteTopic}`,
     noteContent ? `Note Content:\n"""\n${noteContent}\n"""` : "Note Content: (empty note)",
   ].join("\n");
+}
+
+function buildFreeAiMessages(
+  noteContext: NoteContext | undefined,
+  history: ChatTurn[],
+  prompt: string
+): Array<{ role: "system" | "user" | "assistant"; content: string }> {
+  const safePrompt =
+    prompt.length > 2500 ? `${prompt.slice(0, 2500)}…` : prompt;
+
+  const recentHistory: Array<{ role: "user" | "assistant"; content: string }> =
+    [];
+  let historyChars = 0;
+  for (let i = history.length - 1; i >= 0 && recentHistory.length < 6; i--) {
+    const m = history[i];
+    const text =
+      m.content.length > 1000 ? `${m.content.slice(0, 1000)}…` : m.content;
+    if (historyChars + text.length > 3000) break;
+    recentHistory.unshift({
+      role: m.role === "assistant" ? "assistant" : "user",
+      content: text,
+    });
+    historyChars += text.length;
+  }
+
+  const baseSystemLen = buildSystemInstruction(
+    { ...noteContext, content: "" },
+    0
+  ).length;
+  const remainingForNote = Math.max(
+    1000,
+    MAX_FREE_AI_TOTAL_CHARS - baseSystemLen - historyChars - safePrompt.length
+  );
+
+  return [
+    {
+      role: "system",
+      content: buildSystemInstruction(noteContext, remainingForNote),
+    },
+    ...recentHistory,
+    { role: "user", content: safePrompt },
+  ];
 }
 
 async function callGemini(
@@ -121,18 +167,11 @@ async function callGemini(
 }
 
 async function callFreeAi(
-  systemInstruction: string,
+  noteContext: NoteContext | undefined,
   history: ChatTurn[],
   prompt: string
 ): Promise<{ reply: string; model: string }> {
-  const messages = [
-    { role: "system", content: systemInstruction },
-    ...history.map((m) => ({
-      role: m.role === "assistant" ? "assistant" : "user",
-      content: m.content,
-    })),
-    { role: "user", content: prompt },
-  ];
+  const messages = buildFreeAiMessages(noteContext, history, prompt);
 
   const res = await fetch(FREE_AI_ENDPOINT, {
     method: "POST",
@@ -179,7 +218,6 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: "Prompt is required" }, 400);
   }
 
-  const systemInstruction = buildSystemInstruction(payload.noteContext);
   const history = Array.isArray(payload.messages)
     ? payload.messages.slice(-12)
     : [];
@@ -188,11 +226,16 @@ Deno.serve(async (req: Request) => {
 
   try {
     if (apiKey) {
+      const systemInstruction = buildSystemInstruction(payload.noteContext);
       const reply = await callGemini(apiKey, systemInstruction, history, prompt);
       return jsonResponse({ reply, model: GEMINI_MODEL }, 200);
     }
 
-    const { reply, model } = await callFreeAi(systemInstruction, history, prompt);
+    const { reply, model } = await callFreeAi(
+      payload.noteContext,
+      history,
+      prompt
+    );
     return jsonResponse({ reply, model }, 200);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
