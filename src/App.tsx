@@ -1351,6 +1351,12 @@ export function App() {
                       ? `${activeNote.readingTime * 2} min read`
                       : '< 1 min read'}
                   </span>
+                  <span className="opacity-40">·</span>
+                  <span>
+                    {activeNote.readingTime > 0
+                      ? `${activeNote.readingTime * 2 * 3} min comprehension`
+                      : '< 3 min comprehension'}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <span>Updated {formatRelativeTime(activeNote.updatedAt)}</span>

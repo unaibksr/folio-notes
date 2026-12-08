@@ -548,6 +548,24 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       <div className={`flex-1 overflow-y-auto px-4 sm:px-10 ${isFullscreen ? 'py-4 pb-20' : 'py-4 sm:py-6'}`}>
         <div className="max-w-3xl mx-auto tiptap-editor">
           <EditorContent editor={editor} />
+          <div
+            className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)] select-none"
+            aria-label="Note time estimates"
+          >
+            <span>
+              Reading time:{' '}
+              <strong className="font-medium text-[var(--text-secondary)]">
+                {note.readingTime > 0 ? `${note.readingTime * 2} min` : '< 1 min'}
+              </strong>
+            </span>
+            <span className="opacity-40">·</span>
+            <span>
+              Test comprehension time:{' '}
+              <strong className="font-medium text-[var(--text-secondary)]">
+                {note.readingTime > 0 ? `${note.readingTime * 2 * 3} min` : '< 3 min'}
+              </strong>
+            </span>
+          </div>
         </div>
       </div>
 
