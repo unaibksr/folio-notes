@@ -545,8 +545,16 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         </BubbleMenu>
       )}
 
-      <div className={`flex-1 overflow-y-auto px-4 sm:px-10 ${isFullscreen ? 'py-4 pb-20 overscroll-y-none' : 'py-4 sm:py-6'}`}>
+      <div className={`flex-1 overflow-y-auto px-4 sm:px-10 ${isFullscreen ? 'pt-8 pb-20 overscroll-y-none' : 'py-4 sm:py-6'}`}>
         <div className="max-w-3xl mx-auto tiptap-editor">
+          {isFullscreen && note.title && (
+            <h1
+              style={{ fontFamily: 'var(--font-serif)' }}
+              className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] mb-5"
+            >
+              {note.title}
+            </h1>
+          )}
           <EditorContent editor={editor} />
           <div
             className="mt-4 pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)] select-none"

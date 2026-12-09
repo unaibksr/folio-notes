@@ -1276,19 +1276,8 @@ export function App() {
               </div>
             )}
 
-            {/* Title & Tags (read-only title in fullscreen) */}
-            {isFullscreen ? (
-              activeNote.title && (
-                <div className="px-4 sm:px-10 pt-8 pb-1 max-w-3xl w-full mx-auto">
-                  <h1
-                    style={{ fontFamily: 'var(--font-serif)' }}
-                    className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]"
-                  >
-                    {activeNote.title}
-                  </h1>
-                </div>
-              )
-            ) : (
+            {/* Title & Tags (non-fullscreen; fullscreen title scrolls inside RichTextEditor) */}
+            {!isFullscreen && (
               <div className="px-4 sm:px-10 pt-4 sm:pt-5 pb-2 max-w-3xl w-full mx-auto">
                 <input
                   type="text"

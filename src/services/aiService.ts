@@ -1,9 +1,4 @@
 import { isSupabaseConfigured, supabase } from './supabaseClient';
-import {
-  generateOfflineReply,
-  isOfflineModelDownloaded,
-  type OfflineDownloadProgress,
-} from './offlineAiService';
 
 export interface AiMessage {
   id: string;
@@ -18,7 +13,6 @@ export interface AiNoteContext {
   content: string;
 }
 
-export type AiMode = 'offline' | 'online';
 export type AiErrorCode = 'MISSING_API_KEY' | 'API_ERROR';
 
 export class AiError extends Error {
@@ -32,31 +26,11 @@ export class AiError extends Error {
 }
 
 const GEMINI_API_KEY_STORAGE = 'folio-gemini-api-key';
-const AI_MODE_STORAGE = 'folio-ai-mode';
 const GEMINI_MODEL = 'gemini-2.5-flash';
 const FREE_AI_ENDPOINT = 'https://text.pollinations.ai/openai';
 const FREE_AI_MODEL = 'openai-fast';
 const MAX_NOTE_CHARS_ONLINE = 24000;
-const MAX_NOTE_CHARS_OFFLINE = 4000;
 const MAX_FREE_AI_TOTAL_CHARS = 14000;
-
-export function getAiMode(): AiMode {
-  try {
-    const saved = localStorage.getItem(AI_MODE_STORAGE);
-    if (saved === 'offline' || saved === 'online') return saved;
-  } catch {
-    // ignore
-  }
-  return isOfflineModelDownloaded() ? 'offline' : 'offline';
-}
-
-export function setAiMode(mode: AiMode): void {
-  try {
-    localStorage.setItem(AI_MODE_STORAGE, mode);
-  } catch {
-    // ignore
-  }
-}
 
 export function getStoredGeminiApiKey(): string {
   try {
@@ -236,34 +210,8 @@ export async function askNoteAi(params: {
   prompt: string;
   messages: AiMessage[];
   noteContext: AiNoteContext;
-  mode?: AiMode;
-  onOfflineProgress?: (progress: OfflineDownloadProgress) => void;
 }): Promise<string> {
-  const { prompt, messages, noteContext, mode = getAiMode(), onOfflineProgress } =
-    params;
-
-  if (mode === 'offline') {
-    const chatMessages: Array<{
-      role: 'system' | 'user' | 'assistant';
-      content: string;
-    }> = [
-      {
-        role: 'system',
-        content: buildSystemInstruction(noteContext, MAX_NOTE_CHARS_OFFLINE),
-      },
-      ...messages.slice(-6).map((m) => ({
-        role: m.role,
-        content: m.content,
-      })),
-      { role: 'user', content: prompt },
-    ];
-
-    const reply = await generateOfflineReply(chatMessages, onOfflineProgress);
-    if (!reply) {
-      throw new AiError('API_ERROR', 'Offline AI returned an empty response.');
-    }
-    return reply;
-  }
+  const { prompt, messages, noteContext } = params;
 
   const localKey = getStoredGeminiApiKey();
 
