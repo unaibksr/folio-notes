@@ -78,10 +78,11 @@ function buildDecorations(doc: ProseMirrorNode): DecorationSet {
       }
 
       const singleQuoteRegex =
-        /(?<![A-Za-z0-9_])(?:'(?:[^'\n]|'(?=[A-Za-z0-9_]))+'|\u2018(?:[^\u2019\n]|\u2019(?=[A-Za-z0-9_]))+\u2019)(?![A-Za-z0-9_])/g;
+        /(?:^|[^A-Za-z0-9_])('(?:[^'\n]|'(?=[A-Za-z0-9_]))+'|\u2018(?:[^\u2019\n]|\u2019(?=[A-Za-z0-9_]))+\u2019)(?![A-Za-z0-9_])/g;
       while ((match = singleQuoteRegex.exec(node.text)) !== null) {
-        const from = pos + match.index;
-        const to = from + match[0].length;
+        const prefixLen = match[0].length - match[1].length;
+        const from = pos + match.index + prefixLen;
+        const to = from + match[1].length;
         decorations.push(
           Decoration.inline(from, to, {
             class: 'folio-single-quote-text',

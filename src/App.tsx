@@ -87,25 +87,33 @@ const THEME_META: Record<ThemeMode, { label: string; nextLabel: string; metaColo
 
 function loadInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'light';
-  const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-  if (
-    saved === 'dark' ||
-    saved === 'light' ||
-    saved === 'parchment' ||
-    saved === 'silver' ||
-    saved === 'forest'
-  ) {
-    return saved;
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (
+      saved === 'dark' ||
+      saved === 'light' ||
+      saved === 'parchment' ||
+      saved === 'silver' ||
+      saved === 'forest'
+    ) {
+      return saved;
+    }
+  } catch {
+    // Ignore storage access errors in restricted mobile WebViews
   }
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
 function loadInitialFontScale(): number {
   if (typeof window === 'undefined') return DEFAULT_FONT_SCALE;
-  const raw = window.localStorage.getItem(FONT_SCALE_STORAGE_KEY);
-  const parsed = raw ? Number.parseFloat(raw) : Number.NaN;
-  if (!Number.isFinite(parsed)) return DEFAULT_FONT_SCALE;
-  return Math.min(MAX_FONT_SCALE, Math.max(MIN_FONT_SCALE, Math.round(parsed * 10) / 10));
+  try {
+    const raw = window.localStorage.getItem(FONT_SCALE_STORAGE_KEY);
+    const parsed = raw ? Number.parseFloat(raw) : Number.NaN;
+    if (!Number.isFinite(parsed)) return DEFAULT_FONT_SCALE;
+    return Math.min(MAX_FONT_SCALE, Math.max(MIN_FONT_SCALE, Math.round(parsed * 10) / 10));
+  } catch {
+    return DEFAULT_FONT_SCALE;
+  }
 }
 
 export function App() {

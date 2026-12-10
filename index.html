@@ -10,9 +10,15 @@
       (function () {
         try {
           var saved = localStorage.getItem('folio-theme');
+          var hasExplicitTheme =
+            saved === 'light' ||
+            saved === 'parchment' ||
+            saved === 'silver' ||
+            saved === 'forest' ||
+            saved === 'dark';
           var dark =
             saved === 'dark' ||
-            (saved !== 'light' &&
+            (!hasExplicitTheme &&
               window.matchMedia &&
               window.matchMedia('(prefers-color-scheme: dark)').matches);
           if (dark) {
