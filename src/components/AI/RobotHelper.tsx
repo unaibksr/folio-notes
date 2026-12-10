@@ -20,6 +20,7 @@ import {
   getStoredGeminiApiKey,
   setStoredGeminiApiKey,
 } from '../../services/aiService';
+import { useSwipeRight } from '../../hooks/useSwipeRight';
 import { aiMarkdownToHtml } from '../../utils/markdown';
 
 interface RobotHelperProps {
@@ -205,6 +206,19 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
     setErrorMsg(null);
   };
 
+  const swipeHandlers = useSwipeRight({
+    enabled: isOpen,
+    onSwipeRight: () => {
+      if (showSettings) {
+        setShowSettings(false);
+      } else if (isAiFullscreen) {
+        setIsAiFullscreen(false);
+      } else {
+        setIsOpen(false);
+      }
+    },
+  });
+
   const bottomOffsetClass = isFullscreen
     ? 'bottom-[max(1.5rem,env(safe-area-inset-bottom))]'
     : 'bottom-[max(2.75rem,calc(env(safe-area-inset-bottom)+2.25rem))]';
@@ -225,6 +239,18 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
           }
           role="dialog"
           aria-label="Folio AI Robot Helper"
+          onTouchStart={(e) => {
+            e.stopPropagation();
+            swipeHandlers.onTouchStart(e);
+          }}
+          onTouchMove={(e) => {
+            e.stopPropagation();
+            swipeHandlers.onTouchMove(e);
+          }}
+          onTouchEnd={(e) => {
+            e.stopPropagation();
+            swipeHandlers.onTouchEnd(e);
+          }}
         >
           {/* Header */}
           <div className="px-3.5 py-2.5 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/75 flex items-center justify-between gap-2">

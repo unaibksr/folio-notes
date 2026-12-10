@@ -55,6 +55,7 @@ import {
 } from './utils/text';
 import { Sidebar } from './components/Sidebar/Sidebar';
 import { RobotHelper } from './components/AI/RobotHelper';
+import { useSwipeRight } from './hooks/useSwipeRight';
 import { RichTextEditor } from './components/Editor/RichTextEditor';
 import { CommandPalette } from './components/CommandPalette/CommandPalette';
 import { FolderModal } from './components/Folders/FolderModal';
@@ -127,6 +128,32 @@ export function App() {
   // Mobile stack navigation
   const [mobileTab, setMobileTab] = useState<MobileTab>('notes');
   const [mobileEditorOpen, setMobileEditorOpen] = useState(false);
+
+  const mobileListSwipeHandlers = useSwipeRight({
+    enabled: !mobileEditorOpen,
+    onSwipeRight: () => {
+      if (mobileTab !== 'notes') {
+        setMobileTab('notes');
+      } else if (
+        !scopePromptOpen &&
+        workspaceScope?.kind !== 'folder' &&
+        activeFilter !== 'all'
+      ) {
+        setActiveFilter('all');
+      }
+    },
+  });
+
+  const editorSwipeHandlers = useSwipeRight({
+    enabled: isFullscreen || mobileEditorOpen,
+    onSwipeRight: () => {
+      if (isFullscreen) {
+        setIsFullscreen(false);
+      } else if (mobileEditorOpen) {
+        setMobileEditorOpen(false);
+      }
+    },
+  });
 
   // Folder modal
   const [folderModal, setFolderModal] = useState<{
@@ -901,7 +928,10 @@ export function App() {
 
       {/* Mobile Stack Navigation (List / Folders / Search) */}
       {!mobileEditorOpen && (
-        <div className="flex md:hidden flex-col flex-1 min-w-0 h-full pb-[calc(4.25rem+env(safe-area-inset-bottom))]">
+        <div
+          className="flex md:hidden flex-col flex-1 min-w-0 h-full pb-[calc(4.25rem+env(safe-area-inset-bottom))]"
+          {...mobileListSwipeHandlers}
+        >
           <header className="px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/90 backdrop-blur-md flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span
@@ -1103,6 +1133,7 @@ export function App() {
         className={`relative flex-1 flex flex-col min-w-0 h-full ${
           mobileEditorOpen ? 'flex' : 'hidden md:flex'
         }`}
+        {...editorSwipeHandlers}
       >
         {activeNote ? (
           <>
