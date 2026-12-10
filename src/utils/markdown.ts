@@ -4,16 +4,30 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import remarkRehype from 'remark-rehype';
 import rehypeKatex from 'rehype-katex';
+import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import rehypeStringify from 'rehype-stringify';
 import TurndownService from 'turndown';
+
+const markdownSanitizeSchema = {
+  ...defaultSchema,
+  attributes: {
+    ...defaultSchema.attributes,
+    // Allow remark-math's language-math / math-inline / math-display classes before rehype-katex runs
+    code: [...(defaultSchema.attributes?.code ?? []), 'className'],
+    span: [...(defaultSchema.attributes?.span ?? []), 'className'],
+    div: [...(defaultSchema.attributes?.div ?? []), 'className'],
+  },
+};
 
 const markdownProcessor = unified()
   .use(remarkParse)
   .use(remarkGfm)
   .use(remarkMath)
   .use(remarkRehype, { allowDangerousHtml: true })
+  .use(rehypeSanitize, markdownSanitizeSchema)
   .use(rehypeKatex)
-  .use(rehypeStringify, { allowDangerousHtml: true });
+  .use(rehypeSafeLinks)
+  .use(rehypeStringify);
 
 interface HastNode {
   type?: string;

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useEditor, EditorContent, type Editor } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
@@ -21,6 +21,7 @@ import type { Note } from '../../types/note';
 import { SmartDecorations } from '../../editor/extensions/SmartDecorations';
 import { MathBlock, MathInline, type MathEditDetail } from '../../editor/extensions/MathExtension';
 import {
+  aiMarkdownToHtml,
   cleanPastedHtml,
   cleanPastedText,
   hasRichHtmlFormatting,
@@ -30,6 +31,10 @@ import {
 } from '../../utils/markdown';
 import { EditorToolbar } from './EditorToolbar';
 import { MathLinkDialog, type DialogMode } from './MathLinkDialog';
+
+export interface RichTextEditorHandle {
+  insertMarkdown: (markdown: string) => void;
+}
 
 interface RichTextEditorProps {
   note: Note;
@@ -101,14 +106,14 @@ function removeEmptyParagraphs(ed: Editor | null) {
   view.dispatch(tr);
 }
 
-export const RichTextEditor: React.FC<RichTextEditorProps> = ({
+export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(({
   note,
   isFullscreen,
   readOnly = false,
   onToggleFullscreen,
   onChangeContent,
   onBlurFlush,
-}) => {
+}, ref) => {
   const activeNoteIdRef = useRef(note.id);
   const lastEmittedHtmlRef = useRef(note.content);
   const lastAppliedRawContentRef = useRef(note.content);
@@ -268,6 +273,20 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   useEffect(() => {
     editorRef.current = editor;
   }, [editor]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      insertMarkdown(markdown: string) {
+        if (!editor || readOnly || !markdown.trim()) return;
+        const html = aiMarkdownToHtml(markdown);
+        if (!html) return;
+        editor.chain().focus().insertContent(html).run();
+        removeEmptyParagraphs(editor);
+      },
+    }),
+    [editor, readOnly]
+  );
 
   // Keep editor read-only in fullscreen or readOnly mode
   useEffect(() => {
@@ -603,4 +622,5 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       />
     </div>
   );
-};
+});
+RichTextEditor.displayName = 'RichTextEditor';

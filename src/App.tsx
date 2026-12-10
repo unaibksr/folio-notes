@@ -56,7 +56,7 @@ import {
 import { Sidebar } from './components/Sidebar/Sidebar';
 import { RobotHelper } from './components/AI/RobotHelper';
 import { useBackHandler } from './hooks/useBackHandler';
-import { RichTextEditor } from './components/Editor/RichTextEditor';
+import { RichTextEditor, type RichTextEditorHandle } from './components/Editor/RichTextEditor';
 import { CommandPalette } from './components/CommandPalette/CommandPalette';
 import { FolderModal } from './components/Folders/FolderModal';
 import { StartupFolderPrompt } from './components/Folders/StartupFolderPrompt';
@@ -174,6 +174,7 @@ export function App() {
   const pendingNoteRef = useRef<Note | null>(null);
   const notesRef = useRef<Note[]>([]);
   const activeNoteIdRef = useRef<string | null>(null);
+  const editorHandleRef = useRef<RichTextEditorHandle>(null);
 
   useEffect(() => {
     notesRef.current = notes;
@@ -1354,6 +1355,7 @@ export function App() {
 
             {/* TipTap Rich Text Editor */}
             <RichTextEditor
+              ref={editorHandleRef}
               note={activeNote}
               isFullscreen={isFullscreen}
               readOnly={isNoteReadOnly}
@@ -1403,6 +1405,11 @@ export function App() {
               noteTopic={activeNote.folderId ? folderMap.get(activeNote.folderId)?.name : undefined}
               noteContent={stripHtml(activeNote.content)}
               isFullscreen={isFullscreen}
+              onInsertIntoNote={
+                isNoteReadOnly || isFullscreen
+                  ? undefined
+                  : (markdown) => editorHandleRef.current?.insertMarkdown(markdown)
+              }
             />
           </>
         ) : (

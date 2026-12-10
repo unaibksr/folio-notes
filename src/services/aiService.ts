@@ -120,11 +120,76 @@ function buildFreeAiMessages(
   ];
 }
 
+async function readSseStream(
+  response: Response,
+  extractDelta: (parsed: unknown) => string,
+  onToken?: (accumulated: string) => void
+): Promise<string> {
+  if (!response.body) {
+    throw new AiError('API_ERROR', 'Streaming response body is unavailable.');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let accumulated = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() ?? '';
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith(':') || !line.startsWith('data:')) continue;
+
+      const payload = line.slice(5).trim();
+      if (!payload || payload === '[DONE]') continue;
+
+      try {
+        const parsed: unknown = JSON.parse(payload);
+        const delta = extractDelta(parsed);
+        if (delta) {
+          accumulated += delta;
+          onToken?.(accumulated);
+        }
+      } catch {
+        // Ignore malformed or partial SSE JSON frames
+      }
+    }
+  }
+
+  // Process any trailing buffered line
+  const trailing = buffer.trim();
+  if (trailing.startsWith('data:')) {
+    const payload = trailing.slice(5).trim();
+    if (payload && payload !== '[DONE]') {
+      try {
+        const parsed: unknown = JSON.parse(payload);
+        const delta = extractDelta(parsed);
+        if (delta) {
+          accumulated += delta;
+          onToken?.(accumulated);
+        }
+      } catch {
+        // Ignore trailing parse errors
+      }
+    }
+  }
+
+  return accumulated.trim();
+}
+
 async function callGeminiDirect(
   apiKey: string,
   prompt: string,
   messages: AiMessage[],
-  noteContext: AiNoteContext
+  noteContext: AiNoteContext,
+  onToken?: (accumulated: string) => void,
+  signal?: AbortSignal
 ): Promise<string> {
   const history = messages.slice(-12).map((m) => ({
     role: m.role === 'assistant' ? 'model' : 'user',
@@ -132,12 +197,13 @@ async function callGeminiDirect(
   }));
 
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
+    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:streamGenerateContent?alt=sse&key=${encodeURIComponent(
       apiKey
     )}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal,
       body: JSON.stringify({
         systemInstruction: {
           parts: [
@@ -156,18 +222,27 @@ async function callGeminiDirect(
     }
   );
 
-  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
     const message =
       data?.error?.message || `Gemini request failed (${response.status})`;
     throw new AiError('API_ERROR', message);
   }
 
-  const reply =
-    data?.candidates?.[0]?.content?.parts
-      ?.map((p: { text?: string }) => p.text ?? '')
-      .join('')
-      .trim() || '';
+  const reply = await readSseStream(
+    response,
+    (parsed) => {
+      const p = parsed as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      return (
+        p?.candidates?.[0]?.content?.parts
+          ?.map((part) => part.text ?? '')
+          .join('') ?? ''
+      );
+    },
+    onToken
+  );
 
   if (!reply) {
     throw new AiError('API_ERROR', 'Gemini returned an empty response.');
@@ -178,28 +253,60 @@ async function callGeminiDirect(
 async function callFreeAiDirect(
   prompt: string,
   messages: AiMessage[],
-  noteContext: AiNoteContext
+  noteContext: AiNoteContext,
+  onToken?: (accumulated: string) => void,
+  signal?: AbortSignal
 ): Promise<string> {
   const chatMessages = buildFreeAiMessages(noteContext, messages, prompt);
 
   const response = await fetch(FREE_AI_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal,
     body: JSON.stringify({
       model: FREE_AI_MODEL,
       messages: chatMessages,
       temperature: 0.5,
+      stream: true,
     }),
   });
 
-  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
     const message =
       data?.error?.message || `Free AI request failed (${response.status})`;
     throw new AiError('API_ERROR', message);
   }
 
-  const reply = String(data?.choices?.[0]?.message?.content ?? '').trim();
+  const contentType = response.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) {
+    const data = await response.json().catch(() => ({}));
+    const reply = String(data?.choices?.[0]?.message?.content ?? '').trim();
+    if (!reply) {
+      throw new AiError('API_ERROR', 'Free AI returned an empty response.');
+    }
+    onToken?.(reply);
+    return reply;
+  }
+
+  const reply = await readSseStream(
+    response,
+    (parsed) => {
+      const p = parsed as {
+        choices?: Array<{
+          delta?: { content?: string };
+          message?: { content?: string };
+        }>;
+      };
+      return (
+        p?.choices?.[0]?.delta?.content ??
+        p?.choices?.[0]?.message?.content ??
+        ''
+      );
+    },
+    onToken
+  );
+
   if (!reply) {
     throw new AiError('API_ERROR', 'Free AI returned an empty response.');
   }
@@ -210,14 +317,23 @@ export async function askNoteAi(params: {
   prompt: string;
   messages: AiMessage[];
   noteContext: AiNoteContext;
+  onToken?: (accumulated: string) => void;
+  signal?: AbortSignal;
 }): Promise<string> {
-  const { prompt, messages, noteContext } = params;
+  const { prompt, messages, noteContext, onToken, signal } = params;
 
   const localKey = getStoredGeminiApiKey();
 
   // 1. Prefer user's explicit in-app Gemini key if provided
   if (localKey) {
-    return callGeminiDirect(localKey, prompt, messages, noteContext);
+    return callGeminiDirect(
+      localKey,
+      prompt,
+      messages,
+      noteContext,
+      onToken,
+      signal
+    );
   }
 
   // 2. Try Supabase Edge Function (uses Gemini if configured, otherwise free AI)
@@ -237,7 +353,9 @@ export async function askNoteAi(params: {
       });
 
       if (!error && data?.reply) {
-        return String(data.reply);
+        const reply = String(data.reply);
+        onToken?.(reply);
+        return reply;
       }
     } catch {
       // Fall back to direct free AI endpoint below
@@ -245,5 +363,5 @@ export async function askNoteAi(params: {
   }
 
   // 3. Direct free no-key AI fallback
-  return callFreeAiDirect(prompt, messages, noteContext);
+  return callFreeAiDirect(prompt, messages, noteContext, onToken, signal);
 }

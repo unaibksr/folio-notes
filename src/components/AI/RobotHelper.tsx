@@ -3,6 +3,7 @@ import {
   Bot,
   Check,
   Copy,
+  FilePlus2,
   KeyRound,
   Loader2,
   Maximize2,
@@ -10,6 +11,7 @@ import {
   Send,
   Settings,
   Sparkles,
+  Square,
   Trash2,
   X,
 } from 'lucide-react';
@@ -29,6 +31,7 @@ interface RobotHelperProps {
   noteTopic?: string;
   noteContent: string;
   isFullscreen: boolean;
+  onInsertIntoNote?: (markdown: string) => void;
 }
 
 const QUICK_PROMPTS = [
@@ -65,6 +68,7 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
   noteTopic,
   noteContent,
   isFullscreen,
+  onInsertIntoNote,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isAiFullscreen, setIsAiFullscreen] = useState(false);
@@ -78,14 +82,22 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [insertedId, setInsertedId] = useState<string | null>(null);
   const [chatsByNote, setChatsByNote] = useState<Record<string, AiMessage[]>>(
     {}
   );
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const messages = chatsByNote[noteId] ?? [];
+
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, [noteId]);
 
   useEffect(() => {
     if (isOpen && !showSettings) {
@@ -111,6 +123,11 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, isAiFullscreen]);
 
+  const handleStopStreaming = () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+  };
+
   const handleSend = async (overridePrompt?: string) => {
     const promptText = (overridePrompt ?? input).trim();
     if (!promptText || isLoading) return;
@@ -121,17 +138,28 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
       content: promptText,
       timestamp: Date.now(),
     };
+    const assistantMsgId = createMessageId();
+    const assistantPlaceholder: AiMessage = {
+      id: assistantMsgId,
+      role: 'assistant',
+      content: '',
+      timestamp: Date.now(),
+    };
 
-    const previousMessages = chatsByNote[noteId] ?? [];
+    const targetNoteId = noteId;
+    const previousMessages = chatsByNote[targetNoteId] ?? [];
     setChatsByNote((prev) => ({
       ...prev,
-      [noteId]: [...previousMessages, userMsg],
+      [targetNoteId]: [...previousMessages, userMsg, assistantPlaceholder],
     }));
     if (!overridePrompt) {
       setInput('');
     }
     setErrorMsg(null);
     setIsLoading(true);
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     try {
       const reply = await askNoteAi({
@@ -142,29 +170,59 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
           topic: noteTopic,
           content: noteContent,
         },
+        signal: controller.signal,
+        onToken: (accumulated) => {
+          setChatsByNote((prev) => {
+            const list = prev[targetNoteId] ?? [];
+            return {
+              ...prev,
+              [targetNoteId]: list.map((m) =>
+                m.id === assistantMsgId ? { ...m, content: accumulated } : m
+              ),
+            };
+          });
+        },
       });
 
-      const assistantMsg: AiMessage = {
-        id: createMessageId(),
-        role: 'assistant',
-        content: reply,
-        timestamp: Date.now(),
-      };
-
-      setChatsByNote((prev) => ({
-        ...prev,
-        [noteId]: [...(prev[noteId] ?? []), assistantMsg],
-      }));
+      setChatsByNote((prev) => {
+        const list = prev[targetNoteId] ?? [];
+        return {
+          ...prev,
+          [targetNoteId]: list.map((m) =>
+            m.id === assistantMsgId ? { ...m, content: reply } : m
+          ),
+        };
+      });
     } catch (err) {
-      if (err instanceof AiError && err.code === 'MISSING_API_KEY') {
-        setShowSettings(true);
-        setErrorMsg(err.message);
-      } else {
-        setErrorMsg(
-          err instanceof Error ? err.message : 'Failed to get a response.'
-        );
+      const isAbort =
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError');
+
+      setChatsByNote((prev) => {
+        const list = prev[targetNoteId] ?? [];
+        // Remove empty placeholder if aborted/errored before any token arrived
+        return {
+          ...prev,
+          [targetNoteId]: list.filter(
+            (m) => m.id !== assistantMsgId || m.content.trim().length > 0
+          ),
+        };
+      });
+
+      if (!isAbort) {
+        if (err instanceof AiError && err.code === 'MISSING_API_KEY') {
+          setShowSettings(true);
+          setErrorMsg(err.message);
+        } else {
+          setErrorMsg(
+            err instanceof Error ? err.message : 'Failed to get a response.'
+          );
+        }
       }
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setIsLoading(false);
     }
   };
@@ -197,7 +255,29 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
     }
   };
 
+  const handleInsert = (id: string, text: string, msgIndex: number) => {
+    if (!onInsertIntoNote || !text.trim()) return;
+    let questionHeading = '';
+    for (let i = msgIndex - 1; i >= 0; i--) {
+      if (messages[i]?.role === 'user' && messages[i].content.trim()) {
+        questionHeading = messages[i].content.replace(/\s+/g, ' ').trim();
+        break;
+      }
+    }
+    const formatted = questionHeading
+      ? `## ${questionHeading}\n\n${text.trim()}`
+      : `## AI Note\n\n${text.trim()}`;
+    onInsertIntoNote(formatted);
+    setInsertedId(id);
+    window.setTimeout(
+      () => setInsertedId((cur) => (cur === id ? null : cur)),
+      1500
+    );
+  };
+
   const handleClearChat = () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
     setChatsByNote((prev) => {
       const next = { ...prev };
       delete next[noteId];
@@ -404,7 +484,11 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
                     </div>
                   </div>
                 ) : (
-                  messages.map((msg) => (
+                  messages.map((msg, msgIndex) => {
+                    if (msg.role === 'assistant' && !msg.content && isLoading) {
+                      return null;
+                    }
+                    return (
                     <div
                       key={msg.id}
                       className={`flex flex-col ${
@@ -431,34 +515,62 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
                           msg.content
                         )}
                       </div>
-                      {msg.role === 'assistant' && (
-                        <button
-                          type="button"
-                          onClick={() => void handleCopy(msg.id, msg.content)}
-                          className="mt-1 inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)] px-1 cursor-pointer"
-                          title="Copy reply"
-                        >
-                          {copiedId === msg.id ? (
-                            <>
-                              <Check className="w-3 h-3 text-emerald-500" />
-                              <span>Copied</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3 h-3" />
-                              <span>Copy</span>
-                            </>
+                      {msg.role === 'assistant' && msg.content.trim().length > 0 && (
+                        <div className="mt-1 flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopy(msg.id, msg.content)}
+                            className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)] px-1 cursor-pointer"
+                            title="Copy reply"
+                          >
+                            {copiedId === msg.id ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-500" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                          {onInsertIntoNote && (
+                            <button
+                              type="button"
+                              onClick={() => handleInsert(msg.id, msg.content, msgIndex)}
+                              className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-strong)] px-1 cursor-pointer"
+                              title="Insert into note"
+                            >
+                              {insertedId === msg.id ? (
+                                <>
+                                  <Check className="w-3 h-3 text-emerald-500" />
+                                  <span>Inserted</span>
+                                </>
+                              ) : (
+                                <>
+                                  <FilePlus2 className="w-3 h-3" />
+                                  <span>Insert into note</span>
+                                </>
+                              )}
+                            </button>
                           )}
-                        </button>
+                        </div>
                       )}
                     </div>
-                  ))
+                    );
+                  })
                 )}
 
                 {isLoading && (
                   <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] py-1">
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-strong)]" />
-                    <span>Thinking…</span>
+                    <span>
+                      {messages[messages.length - 1]?.role === 'assistant' &&
+                      messages[messages.length - 1]?.content
+                        ? 'Streaming…'
+                        : 'Thinking…'}
+                    </span>
                   </div>
                 )}
 
@@ -495,16 +607,28 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
                     isAiFullscreen ? 'px-3.5 py-2.5 text-sm' : 'px-3 py-2 text-xs'
                   }`}
                 />
-                <button
-                  type="button"
-                  onClick={() => void handleSend()}
-                  disabled={!input.trim() || isLoading}
-                  className="p-2 rounded-xl bg-[var(--accent)] text-white hover:opacity-90 disabled:opacity-40 transition-opacity cursor-pointer shrink-0"
-                  title="Send"
-                  aria-label="Send message"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                </button>
+                {isLoading ? (
+                  <button
+                    type="button"
+                    onClick={handleStopStreaming}
+                    className="p-2 rounded-xl bg-red-500/15 text-red-600 dark:text-red-400 hover:bg-red-500/25 transition-colors cursor-pointer shrink-0"
+                    title="Stop generating"
+                    aria-label="Stop generating"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleSend()}
+                    disabled={!input.trim()}
+                    className="p-2 rounded-xl bg-[var(--accent)] text-white hover:opacity-90 disabled:opacity-40 transition-opacity cursor-pointer shrink-0"
+                    title="Send"
+                    aria-label="Send message"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 </div>
               </div>
             </>
