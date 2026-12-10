@@ -961,3 +961,207 @@ html.parchment .tiptap-editor .ProseMirror .folio-single-quote-text {
     max-width: 100%;
   }
 }
+
+/* AI Helper Markdown Reply Styles */
+.ai-markdown {
+  font-size: 0.75rem;
+  line-height: 1.55;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.ai-markdown > *:first-child {
+  margin-top: 0;
+}
+
+.ai-markdown > *:last-child {
+  margin-bottom: 0;
+}
+
+.ai-markdown p {
+  margin: 0.45em 0;
+}
+
+.ai-markdown h1,
+.ai-markdown h2,
+.ai-markdown h3,
+.ai-markdown h4,
+.ai-markdown h5,
+.ai-markdown h6 {
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text-primary);
+  margin: 0.7em 0 0.3em;
+}
+
+.ai-markdown h1 {
+  font-size: 0.95rem;
+}
+
+.ai-markdown h2 {
+  font-size: 0.88rem;
+}
+
+.ai-markdown h3 {
+  font-size: 0.82rem;
+}
+
+.ai-markdown h4,
+.ai-markdown h5,
+.ai-markdown h6 {
+  font-size: 0.78rem;
+}
+
+.ai-markdown strong,
+.ai-markdown b {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.ai-markdown em,
+.ai-markdown i {
+  font-style: italic;
+}
+
+.ai-markdown ul {
+  list-style-type: disc;
+  padding-left: 1.25rem;
+  margin: 0.4em 0;
+}
+
+.ai-markdown ol {
+  list-style-type: decimal;
+  padding-left: 1.25rem;
+  margin: 0.4em 0;
+}
+
+.ai-markdown ul.contains-task-list {
+  list-style-type: none;
+  padding-left: 0.2rem;
+}
+
+.ai-markdown li {
+  margin: 0.18em 0;
+}
+
+.ai-markdown li > p {
+  margin: 0;
+}
+
+.ai-markdown blockquote {
+  border-left: 3px solid var(--accent);
+  background-color: var(--quote-bg);
+  padding: 0.35rem 0.65rem;
+  border-radius: 0 0.5rem 0.5rem 0;
+  margin: 0.45em 0;
+  color: var(--text-secondary);
+}
+
+.ai-markdown code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background-color: var(--code-bg);
+  border: 1px solid var(--border-subtle);
+  color: var(--accent-strong);
+  padding: 0.08em 0.32em;
+  border-radius: 0.3rem;
+}
+
+.ai-markdown pre {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  line-height: 1.5;
+  background-color: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 0.6rem;
+  padding: 0.55rem 0.7rem;
+  margin: 0.5em 0;
+  overflow-x: auto;
+}
+
+.ai-markdown pre code {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: inherit;
+  color: var(--text-primary);
+}
+
+.ai-markdown a {
+  color: var(--accent-strong);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ai-markdown hr {
+  border: none;
+  border-top: 1px solid var(--border-color);
+  margin: 0.65em 0;
+}
+
+.ai-markdown table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 0.5em 0;
+  font-size: 0.7rem;
+}
+
+.ai-markdown th,
+.ai-markdown td {
+  border: 1px solid var(--border-color);
+  padding: 0.3rem 0.5rem;
+  text-align: left;
+}
+
+.ai-markdown th {
+  background-color: var(--bg-tertiary);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ai-markdown .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 0.45em 0;
+  padding: 0.15em 0;
+}
+
+.ai-markdown--fullscreen {
+  font-size: 1rem;
+  line-height: 1.7;
+}
+
+.ai-markdown--fullscreen h1 {
+  font-size: 1.35rem;
+}
+
+.ai-markdown--fullscreen h2 {
+  font-size: 1.2rem;
+}
+
+.ai-markdown--fullscreen h3 {
+  font-size: 1.08rem;
+}
+
+.ai-markdown--fullscreen h4,
+.ai-markdown--fullscreen h5,
+.ai-markdown--fullscreen h6 {
+  font-size: 1rem;
+}
+
+.ai-markdown--fullscreen pre {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  padding: 0.85rem 1rem;
+}
+
+.ai-markdown--fullscreen table {
+  font-size: 0.875rem;
+}
+
+.ai-markdown--fullscreen th,
+.ai-markdown--fullscreen td {
+  padding: 0.45rem 0.7rem;
+}

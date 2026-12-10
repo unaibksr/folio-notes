@@ -15,6 +15,72 @@ const markdownProcessor = unified()
   .use(rehypeKatex)
   .use(rehypeStringify, { allowDangerousHtml: true });
 
+interface HastNode {
+  type?: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
+}
+
+function sanitizeLinksTree(node: HastNode): void {
+  if (node.type === 'element' && node.tagName === 'a' && node.properties) {
+    const rawHref = typeof node.properties.href === 'string' ? node.properties.href.trim() : '';
+    const isSafeHref =
+      rawHref.startsWith('#') ||
+      rawHref.startsWith('/') ||
+      /^https?:\/\//i.test(rawHref) ||
+      /^mailto:/i.test(rawHref);
+
+    if (!isSafeHref) {
+      delete node.properties.href;
+    } else if (/^https?:\/\//i.test(rawHref)) {
+      node.properties.target = '_blank';
+      node.properties.rel = 'noopener noreferrer';
+    }
+  }
+
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      sanitizeLinksTree(child);
+    }
+  }
+}
+
+function rehypeSafeLinks() {
+  return (tree: HastNode) => {
+    sanitizeLinksTree(tree);
+  };
+}
+
+const aiMarkdownProcessor = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(remarkMath)
+  .use(remarkRehype)
+  .use(rehypeKatex)
+  .use(rehypeSafeLinks)
+  .use(rehypeStringify);
+
+function normalizeAiLatexDelimiters(markdown: string): string {
+  // Preserve fenced code blocks and inline code spans before converting \(...\) and \[...\]
+  const segments = markdown.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
+  return segments
+    .map((segment, index) => {
+      if (index % 2 === 1) return segment;
+      return segment
+        .replace(/\\\[([\s\S]+?)\\\]/g, (_, inner: string) => `\n$$\n${inner.trim()}\n$$\n`)
+        .replace(/\\\(([^\n]+?)\\\)/g, (_, inner: string) => `$${inner.trim()}$`);
+    })
+    .join('');
+}
+
+export function aiMarkdownToHtml(markdown: string): string {
+  if (!markdown) return '';
+  const normalized = normalizeAiLatexDelimiters(markdown);
+  const file = aiMarkdownProcessor.processSync(normalized);
+  return String(file).trim();
+}
+
 const turndownService = new TurndownService({
   headingStyle: 'atx',
   codeBlockStyle: 'fenced',

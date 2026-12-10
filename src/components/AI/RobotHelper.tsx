@@ -1,10 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   Check,
   Copy,
   KeyRound,
   Loader2,
+  Maximize2,
+  Minimize2,
   Send,
   Settings,
   Sparkles,
@@ -18,6 +20,7 @@ import {
   getStoredGeminiApiKey,
   setStoredGeminiApiKey,
 } from '../../services/aiService';
+import { aiMarkdownToHtml } from '../../utils/markdown';
 
 interface RobotHelperProps {
   noteId: string;
@@ -41,6 +44,20 @@ function createMessageId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+const AiMarkdownContent: React.FC<{
+  content: string;
+  isFullscreen?: boolean;
+}> = React.memo(({ content, isFullscreen = false }) => {
+  const html = useMemo(() => aiMarkdownToHtml(content), [content]);
+  return (
+    <div
+      className={`ai-markdown${isFullscreen ? ' ai-markdown--fullscreen' : ''}`}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+});
+AiMarkdownContent.displayName = 'AiMarkdownContent';
+
 export const RobotHelper: React.FC<RobotHelperProps> = ({
   noteId,
   noteTitle,
@@ -49,6 +66,7 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
   isFullscreen,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [isAiFullscreen, setIsAiFullscreen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
 
   const [apiKeyInput, setApiKeyInput] = useState(() => getStoredGeminiApiKey());
@@ -80,6 +98,17 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
       return () => window.clearTimeout(timer);
     }
   }, [isOpen, showSettings]);
+
+  useEffect(() => {
+    if (!isOpen || !isAiFullscreen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsAiFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isAiFullscreen]);
 
   const handleSend = async (overridePrompt?: string) => {
     const promptText = (overridePrompt ?? input).trim();
@@ -189,7 +218,11 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
       {/* AI Helper Chat Panel */}
       {isOpen && (
         <div
-          className={`fixed sm:absolute inset-x-3 sm:inset-x-auto sm:left-6 ${panelBottomClass} sm:w-[380px] max-h-[min(70dvh,540px)] z-50 flex flex-col rounded-2xl border border-[var(--border-color)] folio-modal-surface shadow-2xl overflow-hidden`}
+          className={
+            isAiFullscreen
+              ? 'fixed inset-0 z-[60] flex flex-col folio-modal-surface overflow-hidden'
+              : `fixed sm:absolute inset-x-3 sm:inset-x-auto sm:left-6 ${panelBottomClass} sm:w-[380px] max-h-[min(70dvh,540px)] z-50 flex flex-col rounded-2xl border border-[var(--border-color)] folio-modal-surface shadow-2xl overflow-hidden`
+          }
           role="dialog"
           aria-label="Folio AI Robot Helper"
         >
@@ -226,6 +259,23 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setIsAiFullscreen((f) => !f)}
+                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                  isAiFullscreen
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent-strong)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]'
+                }`}
+                title={isAiFullscreen ? 'Exit full screen' : 'Read in full screen'}
+                aria-label={isAiFullscreen ? 'Exit full screen' : 'Read in full screen'}
+              >
+                {isAiFullscreen ? (
+                  <Minimize2 className="w-3.5 h-3.5" />
+                ) : (
+                  <Maximize2 className="w-3.5 h-3.5" />
+                )}
+              </button>
               <button
                 type="button"
                 onClick={() => setShowSettings((s) => !s)}
@@ -310,10 +360,19 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
           ) : (
             <>
               {/* Messages Body */}
-              <div className="flex-1 overflow-y-auto overscroll-y-contain p-3.5 space-y-3 min-h-[180px]">
+              <div className="flex-1 overflow-y-auto overscroll-y-contain p-3.5 min-h-[180px]">
+                <div
+                  className={`space-y-3 ${
+                    isAiFullscreen ? 'max-w-3xl mx-auto w-full' : ''
+                  }`}
+                >
                 {messages.length === 0 ? (
                   <div className="space-y-3 py-2">
-                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                    <p
+                      className={`text-[var(--text-secondary)] leading-relaxed ${
+                        isAiFullscreen ? 'text-base' : 'text-xs'
+                      }`}
+                    >
                       Ask me anything about{' '}
                       <strong className="text-[var(--text-primary)]">
                         {noteTitle.trim() || 'this note'}
@@ -328,7 +387,11 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
                           type="button"
                           onClick={() => void handleSend(q)}
                           disabled={isLoading}
-                          className="px-2.5 py-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)]/80 hover:border-[var(--accent)]/50 hover:bg-[var(--accent-soft)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-50"
+                          className={`rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)]/80 hover:border-[var(--accent)]/50 hover:bg-[var(--accent-soft)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-50 ${
+                            isAiFullscreen
+                              ? 'px-3.5 py-2 text-sm'
+                              : 'px-2.5 py-1.5 text-[11px]'
+                          }`}
                         >
                           {q}
                         </button>
@@ -344,13 +407,24 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
                       }`}
                     >
                       <div
-                        className={`max-w-[90%] rounded-2xl px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words ${
+                        className={`max-w-[90%] rounded-2xl break-words ${
+                          isAiFullscreen
+                            ? 'px-4 py-3 text-base leading-relaxed'
+                            : 'px-3 py-2 text-xs leading-relaxed'
+                        } ${
                           msg.role === 'user'
-                            ? 'bg-[var(--accent)] text-white rounded-br-sm'
+                            ? 'bg-[var(--accent)] text-white rounded-br-sm whitespace-pre-wrap'
                             : 'bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-primary)] rounded-bl-sm'
                         }`}
                       >
-                        {msg.content}
+                        {msg.role === 'assistant' ? (
+                          <AiMarkdownContent
+                            content={msg.content}
+                            isFullscreen={isAiFullscreen}
+                          />
+                        ) : (
+                          msg.content
+                        )}
                       </div>
                       {msg.role === 'assistant' && (
                         <button
@@ -390,10 +464,16 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
                 )}
 
                 <div ref={messagesEndRef} />
+                </div>
               </div>
 
               {/* Input Bar */}
-              <div className="p-2.5 border-t border-[var(--border-color)] bg-[var(--bg-secondary)]/50 flex items-end gap-2">
+              <div className="p-2.5 border-t border-[var(--border-color)] bg-[var(--bg-secondary)]/50">
+                <div
+                  className={`flex items-end gap-2 ${
+                    isAiFullscreen ? 'max-w-3xl mx-auto w-full' : ''
+                  }`}
+                >
                 <textarea
                   ref={inputRef}
                   rows={1}
@@ -406,7 +486,9 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
                     }
                   }}
                   placeholder="Ask about this topic or text…"
-                  className="flex-1 resize-none bg-[var(--bg-primary)] border border-[var(--border-color)] focus:border-[var(--accent)] rounded-xl px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60 outline-none max-h-24"
+                  className={`flex-1 resize-none bg-[var(--bg-primary)] border border-[var(--border-color)] focus:border-[var(--accent)] rounded-xl text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60 outline-none max-h-28 ${
+                    isAiFullscreen ? 'px-3.5 py-2.5 text-sm' : 'px-3 py-2 text-xs'
+                  }`}
                 />
                 <button
                   type="button"
@@ -418,6 +500,7 @@ export const RobotHelper: React.FC<RobotHelperProps> = ({
                 >
                   <Send className="w-3.5 h-3.5" />
                 </button>
+                </div>
               </div>
             </>
           )}
