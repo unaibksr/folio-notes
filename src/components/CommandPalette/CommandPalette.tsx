@@ -1,15 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
   Archive,
-  Contrast,
   FileText,
   Folder as FolderIcon,
   FolderPlus,
   Layers,
-  Leaf,
   Moon,
   Plus,
-  ScrollText,
   Search,
   Sun,
   RefreshCw,
@@ -98,51 +95,6 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
               icon: <Sun className="w-4 h-4 text-[var(--accent-strong)]" />,
               onSelect: () => {
                 onSelectTheme('light');
-                onClose();
-              },
-            },
-          ]
-        : []),
-      ...(theme !== 'parchment'
-        ? [
-            {
-              id: 'action-theme-parchment',
-              group: 'Actions' as const,
-              label: 'Switch to Warm Parchment Theme',
-              sublabel: 'Aged yellowish book paper with espresso & terracotta ink',
-              icon: <ScrollText className="w-4 h-4 text-[var(--accent-strong)]" />,
-              onSelect: () => {
-                onSelectTheme('parchment');
-                onClose();
-              },
-            },
-          ]
-        : []),
-      ...(theme !== 'silver'
-        ? [
-            {
-              id: 'action-theme-silver',
-              group: 'Actions' as const,
-              label: 'Switch to Silver Gray Theme',
-              sublabel: 'Cool metallic silver-gray UI with steel-blue accents',
-              icon: <Contrast className="w-4 h-4 text-[var(--accent-strong)]" />,
-              onSelect: () => {
-                onSelectTheme('silver');
-                onClose();
-              },
-            },
-          ]
-        : []),
-      ...(theme !== 'forest'
-        ? [
-            {
-              id: 'action-theme-forest',
-              group: 'Actions' as const,
-              label: 'Switch to Botanical Dark Theme',
-              sublabel: 'Soft charcoal-pine night canvas with sage accents',
-              icon: <Leaf className="w-4 h-4 text-[var(--accent-strong)]" />,
-              onSelect: () => {
-                onSelectTheme('forest');
                 onClose();
               },
             },

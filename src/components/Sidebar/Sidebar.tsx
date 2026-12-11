@@ -7,6 +7,7 @@ import {
   CloudOff,
   FilePlus2,
   FolderPlus,
+  GraduationCap,
   PanelLeftClose,
   Pencil,
   Pin,
@@ -341,10 +342,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={onOpenScopePrompt}
-              className="ml-auto px-2 py-1 rounded-lg text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] shrink-0 transition-colors cursor-pointer"
+              className={`ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold shrink-0 transition-colors cursor-pointer ${
+                !isRestrictedScope
+                  ? 'bg-[#FEF08A] hover:bg-[#FDE047] text-[#14532D] border border-[#16A34A]/45 shadow-xs'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]'
+              }`}
               title={scopeLabel ? `Current view: ${scopeLabel} (click to switch)` : 'Switch folder view'}
             >
-              Switch
+              {!isRestrictedScope ? (
+                <>
+                  <GraduationCap className="w-3 h-3 text-[#15803D]" />
+                  <span>Sir Unaib</span>
+                </>
+              ) : (
+                'Switch'
+              )}
             </button>
           )}
         </div>

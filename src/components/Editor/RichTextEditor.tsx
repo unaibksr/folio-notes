@@ -564,8 +564,8 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         </BubbleMenu>
       )}
 
-      <div className={`flex-1 overflow-y-auto px-4 sm:px-10 ${isFullscreen ? 'pt-8 pb-20 overscroll-y-none' : 'py-4 sm:py-6'}`}>
-        <div className="max-w-3xl mx-auto tiptap-editor">
+      <div className={`flex-1 overflow-y-auto px-4 sm:px-6 ${isFullscreen ? 'pt-8 pb-20 overscroll-y-none' : 'py-4 sm:py-6'}`}>
+        <div className={`${isFullscreen ? 'max-w-3xl mx-auto' : 'max-w-4xl w-full'} tiptap-editor`}>
           {isFullscreen && note.title && (
             <h1
               style={{ fontFamily: 'var(--font-serif)' }}

@@ -68,25 +68,25 @@ export const StartupFolderPrompt: React.FC<StartupFolderPromptProps> = ({
             onClick={() => onSelectScope({ kind: 'teacher' })}
             className={`w-full flex items-center gap-3.5 p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
               isTeacherSelected
-                ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-2 ring-[var(--accent-soft)]'
-                : 'border-[var(--border-color)] bg-[var(--bg-secondary)]/70 hover:bg-[var(--bg-tertiary)]/80 hover:border-[var(--accent)]/50'
+                ? 'border-[#15803D] bg-[#FEF08A] ring-2 ring-[#16A34A]/35 shadow-sm'
+                : 'border-[#16A34A]/45 bg-[#FEF9C3] hover:bg-[#FEF08A] hover:border-[#15803D]/70 shadow-xs'
             }`}
           >
-            <div className="w-10 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-color)] flex items-center justify-center shrink-0">
-              <GraduationCap className="w-5 h-5 text-[var(--accent-strong)]" />
+            <div className="w-10 h-10 rounded-xl bg-[#DCFCE7] border border-[#16A34A]/35 flex items-center justify-center shrink-0">
+              <GraduationCap className="w-5 h-5 text-[#15803D]" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold text-[var(--text-primary)]">
-                  Teacher
+                <span className="text-sm font-bold text-[#14532D]">
+                  Sir Unaib
                 </span>
                 {isTeacherSelected && (
-                  <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-[var(--accent)] text-white">
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[#15803D] text-[#FEF9C3]">
                     Active
                   </span>
                 )}
               </div>
-              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              <p className="text-xs font-medium text-[#166534] mt-0.5">
                 Access and edit all folders and all notes
               </p>
             </div>

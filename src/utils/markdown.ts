@@ -202,8 +202,8 @@ export function cleanPastedHtml(html: string, stripAllStyles = true): string {
     // Remove foreign inline spacing/font/color styles from pasted rich HTML
     .replace(/\sstyle="([^"]*)"/gi, (_, styles: string) => {
       const pattern = stripAllStyles
-        ? /(?:margin|padding|line-height|font-family|font-size|color|background-color)[^;"]*;?/gi
-        : /(?:margin|padding|line-height|font-family:\s*[^;"]*Google Sans[^;"]*|color:\s*rgb\(31,\s*31,\s*31\))[^;"]*;?/gi;
+        ? /(?:margin|padding|text-indent|text-align|line-height|font-family|font-size|color|background-color)[^;"]*;?/gi
+        : /(?:margin|padding|text-indent|line-height|font-family:\s*[^;"]*Google Sans[^;"]*|color:\s*rgb\(31,\s*31,\s*31\))[^;"]*;?/gi;
       const cleaned = styles.replace(pattern, '').trim();
       return cleaned ? ` style="${cleaned}"` : '';
     })

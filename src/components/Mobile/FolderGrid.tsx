@@ -1,5 +1,5 @@
 import React from 'react';
-import { Archive, Folder as FolderIcon, FolderPlus, Inbox, Layers, Pencil, Trash2 } from 'lucide-react';
+import { Archive, Folder as FolderIcon, FolderPlus, GraduationCap, Inbox, Layers, Pencil, Trash2 } from 'lucide-react';
 import type { Folder, FolderFilter, Note } from '../../types/note';
 
 interface FolderGridProps {
@@ -51,9 +51,20 @@ export const FolderGrid: React.FC<FolderGridProps> = ({
             <button
               type="button"
               onClick={onOpenScopePrompt}
-              className="px-3 py-1.5 rounded-xl text-xs font-medium border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-secondary)] cursor-pointer"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
+                !isRestrictedScope
+                  ? 'bg-[#FEF08A] hover:bg-[#FDE047] text-[#14532D] border-[#16A34A]/45 shadow-xs'
+                  : 'border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]'
+              }`}
             >
-              Switch
+              {!isRestrictedScope ? (
+                <>
+                  <GraduationCap className="w-3.5 h-3.5 text-[#15803D]" />
+                  <span>Sir Unaib</span>
+                </>
+              ) : (
+                'Switch'
+              )}
             </button>
           )}
           {!isRestrictedScope && (

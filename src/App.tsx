@@ -5,10 +5,9 @@ import {
   BookOpen,
   Cloud,
   CloudOff,
-  Contrast,
   Folder as FolderIcon,
   FolderPlus,
-  Leaf,
+  GraduationCap,
   Maximize2,
   Moon,
   PanelLeftOpen,
@@ -16,7 +15,6 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  ScrollText,
   Search,
   Sun,
   Tag,
@@ -75,13 +73,10 @@ import type { WorkspaceScope } from './types/note';
 const FONT_SCALE_STORAGE_KEY = 'folio-font-scale';
 const THEME_STORAGE_KEY = 'folio-theme';
 
-const THEME_ORDER: ThemeMode[] = ['light', 'parchment', 'silver', 'forest', 'dark'];
+const THEME_ORDER: ThemeMode[] = ['light', 'dark'];
 
 const THEME_META: Record<ThemeMode, { label: string; nextLabel: string; metaColor: string }> = {
-  light: { label: 'Editorial Light', nextLabel: 'Warm Parchment', metaColor: '#FAF8F4' },
-  parchment: { label: 'Warm Parchment', nextLabel: 'Silver Gray', metaColor: '#F3E9D2' },
-  silver: { label: 'Silver Gray', nextLabel: 'Botanical Dark', metaColor: '#E4E7EC' },
-  forest: { label: 'Botanical Dark', nextLabel: 'AMOLED Dark', metaColor: '#141816' },
+  light: { label: 'Editorial Light', nextLabel: 'AMOLED Dark', metaColor: '#FAF8F4' },
   dark: { label: 'AMOLED Dark', nextLabel: 'Editorial Light', metaColor: '#000000' },
 };
 
@@ -89,13 +84,7 @@ function loadInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'light';
   try {
     const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (
-      saved === 'dark' ||
-      saved === 'light' ||
-      saved === 'parchment' ||
-      saved === 'silver' ||
-      saved === 'forest'
-    ) {
+    if (saved === 'dark' || saved === 'light') {
       return saved;
     }
   } catch {
@@ -403,9 +392,6 @@ export function App() {
   // Apply theme class, theme-color meta, and persist to localStorage
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
-    document.documentElement.classList.toggle('parchment', theme === 'parchment');
-    document.documentElement.classList.toggle('silver', theme === 'silver');
-    document.documentElement.classList.toggle('forest', theme === 'forest');
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.setAttribute('content', THEME_META[theme].metaColor);
@@ -426,9 +412,6 @@ export function App() {
 
   const renderThemeIcon = (mode: ThemeMode) => {
     if (mode === 'dark') return <Moon className="w-4 h-4" />;
-    if (mode === 'forest') return <Leaf className="w-4 h-4 text-[var(--accent-strong)]" />;
-    if (mode === 'silver') return <Contrast className="w-4 h-4 text-[var(--accent-strong)]" />;
-    if (mode === 'parchment') return <ScrollText className="w-4 h-4 text-[var(--accent-strong)]" />;
     return <Sun className="w-4 h-4" />;
   };
 
@@ -508,7 +491,7 @@ export function App() {
 
   const scopeLabel =
     workspaceScope?.kind === 'teacher'
-      ? 'Teacher'
+      ? 'Sir Unaib'
       : workspaceScope?.kind === 'folder'
         ? (scopedFolder?.name ?? 'Folder')
         : '';
@@ -962,6 +945,17 @@ export function App() {
                   />
                 )}
               </button>
+              {!isRestrictedScope && workspaceScope?.kind === 'teacher' && (
+                <button
+                  type="button"
+                  onClick={() => setScopePromptOpen(true)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEF08A] hover:bg-[#FDE047] text-[#14532D] border border-[#16A34A]/45 text-[11px] font-semibold shadow-xs transition-colors cursor-pointer"
+                  title="Current view: Sir Unaib (tap to switch)"
+                >
+                  <GraduationCap className="w-3 h-3 text-[#15803D]" />
+                  <span>Sir Unaib</span>
+                </button>
+              )}
             </div>
             <div className="flex items-center gap-1.5">
               <FontSizeControls
@@ -1304,7 +1298,7 @@ export function App() {
 
             {/* Title & Tags (non-fullscreen; fullscreen title scrolls inside RichTextEditor) */}
             {!isFullscreen && (
-              <div className="px-4 sm:px-10 pt-4 sm:pt-5 pb-2 max-w-3xl w-full mx-auto">
+              <div className="px-4 sm:px-6 pt-4 sm:pt-5 pb-2 max-w-4xl w-full">
                 <input
                   type="text"
                   value={activeNote.title}
@@ -1460,7 +1454,7 @@ export function App() {
               <p className="text-sm text-[var(--text-muted)] leading-relaxed mb-6">
                 {canEditNotes
                   ? 'Write distraction-free with Markdown, KaTeX math, tables, and RTL/Urdu support—automatically synced in real time across every device and link.'
-                  : 'Notes added to this folder by the Teacher will appear here in view-only mode.'}
+                  : 'Notes added to this folder by Sir Unaib will appear here in view-only mode.'}
               </p>
               {canEditNotes && (
                 <>

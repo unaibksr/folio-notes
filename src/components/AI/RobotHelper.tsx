@@ -35,7 +35,7 @@ interface RobotHelperProps {
 }
 
 const QUICK_PROMPTS = [
-  'Explain this topic',
+  'Difficult word meanings',
   'Summarize this note',
   'What are the key points?',
   'Give me simple examples',
