@@ -75,22 +75,29 @@ const aiMarkdownProcessor = unified()
   .use(rehypeSafeLinks)
   .use(rehypeStringify);
 
-function normalizeAiLatexDelimiters(markdown: string): string {
-  // Preserve fenced code blocks and inline code spans before converting \(...\) and \[...\]
+function unwrapPlainNumberLatex(text: string): string {
+  // Unwrap standalone numbers wrapped in inline LaTeX like $5$ -> 5 (ignoring $$5$$, escaped \$, and ^/_ suffixes)
+  return text.replace(/(^|[^$\\])\$(-?\d+(?:[.,]\d+)?)\$(?!\$|\^|_)/g, '$1$2');
+}
+
+function normalizeLatexDelimiters(markdown: string, unwrapNumbers: boolean): string {
+  // Preserve fenced code blocks and inline code spans before normalizing LaTeX delimiters
   const segments = markdown.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
   return segments
     .map((segment, index) => {
       if (index % 2 === 1) return segment;
-      return segment
+      const converted = segment
         .replace(/\\\[([\s\S]+?)\\\]/g, (_, inner: string) => `\n$$\n${inner.trim()}\n$$\n`)
+        .replace(/^[ \t]*\$\$([^\n]+?)\$\$[ \t]*$/gm, (_, inner: string) => `\n$$\n${inner.trim()}\n$$\n`)
         .replace(/\\\(([^\n]+?)\\\)/g, (_, inner: string) => `$${inner.trim()}$`);
+      return unwrapNumbers ? unwrapPlainNumberLatex(converted) : converted;
     })
     .join('');
 }
 
 export function aiMarkdownToHtml(markdown: string): string {
   if (!markdown) return '';
-  const normalized = normalizeAiLatexDelimiters(markdown);
+  const normalized = normalizeLatexDelimiters(markdown, true);
   const file = aiMarkdownProcessor.processSync(normalized);
   return String(file).trim();
 }
@@ -164,18 +171,21 @@ turndownService.addRule('mathBlock', {
 
 export function cleanPastedText(text: string): string {
   if (!text) return '';
-  return text
-    // Strip any raw <meta ...> tags if pasted as text
-    .replace(/<meta\b[^>]*>/gi, '')
-    // Remove spaces inside double-bracket wiki/meta references: [[ Foo ]] -> [[Foo]]
-    .replace(/\[\[\s*([^\]]+?)\s*\]\]/g, (_, inner: string) => `[[${inner.trim()}]]`)
-    // Remove spaces inside single-bracket citation/meta refs: [ 1 ] or [ ref ] -> [1] / [ref]
-    .replace(/\[\s+([^\]]+?)\s+\]/g, (_, inner: string) => `[${inner.trim()}]`)
-    // Remove space after # or @ in inline pasted tag/mention meta references, never at start of a line (headings)
-    .replace(/([^\s\n#])([ \t]+)([#@])[ \t]+([A-Za-z0-9_-]+)/g, '$1$2$3$4')
-    // Convert ChatGPT/Gemini LaTeX delimiters \(...\) and \[...\] to $...$ and $$...$$
-    .replace(/\\\[([\s\S]+?)\\\]/g, (_, inner: string) => `\n$$\n${inner.trim()}\n$$\n`)
-    .replace(/\\\(([^\n]+?)\\\)/g, (_, inner: string) => `$${inner.trim()}$`)
+  // Convert ChatGPT/Gemini LaTeX delimiters \(...\) and \[...\] to $...$ and $$...$$
+  const withNormalizedMath = unwrapPlainNumberLatex(
+    text
+      // Strip any raw <meta ...> tags if pasted as text
+      .replace(/<meta\b[^>]*>/gi, '')
+      // Remove spaces inside double-bracket wiki/meta references: [[ Foo ]] -> [[Foo]]
+      .replace(/\[\[\s*([^\]]+?)\s*\]\]/g, (_, inner: string) => `[[${inner.trim()}]]`)
+      // Remove spaces inside single-bracket citation/meta refs: [ 1 ] or [ ref ] -> [1] / [ref]
+      .replace(/\[\s+([^\]]+?)\s+\]/g, (_, inner: string) => `[${inner.trim()}]`)
+      // Remove space after # or @ in inline pasted tag/mention meta references, never at start of a line (headings)
+      .replace(/([^\s\n#])([ \t]+)([#@])[ \t]+([A-Za-z0-9_-]+)/g, '$1$2$3$4')
+      .replace(/\\\[([\s\S]+?)\\\]/g, (_, inner: string) => `\n$$\n${inner.trim()}\n$$\n`)
+      .replace(/\\\(([^\n]+?)\\\)/g, (_, inner: string) => `$${inner.trim()}$`)
+  );
+  return withNormalizedMath
     // Remove stray spaces around slashes in URLs: "https://example.com / path" -> "https://example.com/path"
     .replace(/(https?:\/\/[^\s]+?)\s+\/\s+([^\s]+)/g, '$1/$2')
     // Collapse multiple horizontal spaces (preserving leading list indentation) and trim line endings
@@ -192,9 +202,95 @@ export function cleanPastedText(text: string): string {
     .trim();
 }
 
+function escapeHtmlAttr(value: string): string {
+  return value.replace(/"/g, '&quot;');
+}
+
+function convertLatexInTextSegment(text: string): string {
+  // 1. Convert \[...\] and $$...$$ block math
+  let out = text
+    .replace(/\\\[([\s\S]+?)\\\]/g, (_, inner: string) => {
+      const latex = inner.trim();
+      return latex ? `<div data-type="math-block" data-latex="${escapeHtmlAttr(latex)}"></div>` : _;
+    })
+    .replace(/\$\$([\s\S]+?)\$\$/g, (_, inner: string) => {
+      const latex = inner.trim();
+      return latex ? `<div data-type="math-block" data-latex="${escapeHtmlAttr(latex)}"></div>` : _;
+    });
+
+  // 2. Convert \(...\) inline math (unwrapping plain numbers like \(5\) -> 5)
+  out = out.replace(/\\\(([^\n]+?)\\\)/g, (full, inner: string) => {
+    const latex = inner.trim();
+    if (!latex) return full;
+    if (/^-?\d+(?:[.,]\d+)?$/.test(latex)) return latex;
+    return `<span data-type="math-inline" data-latex="${escapeHtmlAttr(latex)}"></span>`;
+  });
+
+  // 3. Convert $...$ inline math (unwrapping plain numbers like $5$ -> 5, guarding against currency like $5 and $10)
+  out = out.replace(
+    /(^|[^$\\])\$([^\s$\n](?:[^\n$]*?[^\s$\n])?)\$(?!\$|\d|\^|_)/g,
+    (full, prefix: string, inner: string) => {
+      const latex = inner.trim();
+      if (!latex) return full;
+      if (/^-?\d+(?:[.,]\d+)?$/.test(latex)) return `${prefix}${latex}`;
+      return `${prefix}<span data-type="math-inline" data-latex="${escapeHtmlAttr(latex)}"></span>`;
+    }
+  );
+
+  return out;
+}
+
+function convertLatexInHtml(html: string): string {
+  // Split into HTML tags and text segments; skip code, pre, script, style, and existing math/katex nodes
+  const tokens = html.split(/(<[^>]+>)/g);
+  const skipStack: string[] = [];
+  let result = '';
+
+  for (const token of tokens) {
+    if (!token) continue;
+
+    if (token.startsWith('<') && token.endsWith('>')) {
+      const closeMatch = token.match(/^<\/([a-zA-Z0-9-]+)\s*>$/);
+      if (closeMatch) {
+        const tag = closeMatch[1].toLowerCase();
+        const idx = skipStack.lastIndexOf(tag);
+        if (idx !== -1) {
+          skipStack.splice(idx, 1);
+        }
+      } else if (!token.endsWith('/>')) {
+        const openMatch = token.match(/^<([a-zA-Z0-9-]+)\b([^>]*)>$/);
+        if (openMatch) {
+          const tag = openMatch[1].toLowerCase();
+          const attrs = openMatch[2] || '';
+          const isSkipTag =
+            tag === 'code' ||
+            tag === 'pre' ||
+            tag === 'script' ||
+            tag === 'style' ||
+            /data-type\s*=\s*["']math-(?:inline|block)["']/i.test(attrs) ||
+            /class\s*=\s*["'][^"']*\bkatex\b/i.test(attrs);
+          if (isSkipTag) {
+            skipStack.push(tag);
+          }
+        }
+      }
+      result += token;
+    } else if (skipStack.length > 0) {
+      result += token;
+    } else {
+      result += convertLatexInTextSegment(token);
+    }
+  }
+
+  return result.replace(
+    /<p\b[^>]*>\s*(<div\b[^>]*data-type="math-block"[^>]*><\/div>)\s*<\/p>/gi,
+    '$1'
+  );
+}
+
 export function cleanPastedHtml(html: string, stripAllStyles = true): string {
   if (!html) return '';
-  return html
+  const cleaned = html
     .replace(/<head\b[\s\S]*?<\/head>/gi, '')
     .replace(/<\/?(?:html|body)\b[^>]*>/gi, '')
     .replace(/<!--(?:Start|End)Fragment-->/gi, '')
@@ -204,8 +300,8 @@ export function cleanPastedHtml(html: string, stripAllStyles = true): string {
       const pattern = stripAllStyles
         ? /(?:margin|padding|text-indent|text-align|line-height|font-family|font-size|color|background-color)[^;"]*;?/gi
         : /(?:margin|padding|text-indent|line-height|font-family:\s*[^;"]*Google Sans[^;"]*|color:\s*rgb\(31,\s*31,\s*31\))[^;"]*;?/gi;
-      const cleaned = styles.replace(pattern, '').trim();
-      return cleaned ? ` style="${cleaned}"` : '';
+      const stripped = styles.replace(pattern, '').trim();
+      return stripped ? ` style="${stripped}"` : '';
     })
     // Remove trailing <br> at the end of paragraphs, list items, or divs
     .replace(/<br\s*\/?>\s*(?=<\/(?:p|li|div)>)/gi, '')
@@ -224,6 +320,8 @@ export function cleanPastedHtml(html: string, stripAllStyles = true): string {
     .replace(/\[\[\s*([^\]]+?)\s*\]\]/g, (_, inner: string) => `[[${inner.trim()}]]`)
     .replace(/\[\s+([^\]]+?)\s+\]/g, (_, inner: string) => `[${inner.trim()}]`)
     .trim();
+
+  return convertLatexInHtml(cleaned);
 }
 
 export function hasRichHtmlFormatting(html: string): boolean {
@@ -261,7 +359,8 @@ export function looksLikeMarkdown(text: string): boolean {
 }
 
 export function markdownToHtml(markdown: string): string {
-  const file = markdownProcessor.processSync(markdown);
+  const normalized = normalizeLatexDelimiters(markdown, true);
+  const file = markdownProcessor.processSync(normalized);
   return String(file)
     .replace(/<(ul|ol)>\s+/g, '<$1>')
     .replace(/\s+<\/(ul|ol)>/g, '</$1>')

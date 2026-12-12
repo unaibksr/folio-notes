@@ -28,20 +28,35 @@ function buildDecorations(doc: ProseMirrorNode): DecorationSet {
     }
 
     // 2. Colon-prefixed labels at start of paragraph (e.g. "Note:", "Status:", "Key Idea:")
-    if (node.type.name === 'paragraph' && node.firstChild?.isText && node.firstChild.text) {
-      const firstText = node.firstChild.text;
-      const labelMatch = firstText.match(/^([A-Za-z][A-Za-z0-9 _-]{1,24}:)(?=\s|$)/);
-      if (labelMatch) {
-        const labelLen = labelMatch[1].length;
+    //    and sentences/paragraphs ending with ":" (e.g. "Here are the main points:")
+    if (node.type.name === 'paragraph') {
+      const trimmedText = node.textContent.trim();
+      const endsWithColon =
+        trimmedText.length > 1 &&
+        trimmedText.endsWith(':') &&
+        !/https?:$/i.test(trimmedText);
+
+      if (endsWithColon) {
         decorations.push(
-          Decoration.inline(pos + 1, pos + 1 + labelLen, {
-            class: 'folio-colon-label',
+          Decoration.node(pos, pos + node.nodeSize, {
+            class: 'folio-colon-sentence',
           })
         );
+      } else if (node.firstChild?.isText && node.firstChild.text) {
+        const firstText = node.firstChild.text;
+        const labelMatch = firstText.match(/^([A-Za-z][A-Za-z0-9 _-]{1,24}:)(?=\s|$)/);
+        if (labelMatch) {
+          const labelLen = labelMatch[1].length;
+          decorations.push(
+            Decoration.inline(pos + 1, pos + 1 + labelLen, {
+              class: 'folio-colon-label',
+            })
+          );
+        }
       }
     }
 
-    // 3. Inline quote highlighting ("..." or “...”), [bracketed], and (parenthesized) text in non-code text nodes
+    // 3. Inline quote highlighting ("..." or “...”) in non-code text nodes
     if (node.isText && node.text && !node.marks.some((m) => m.type.name === 'code')) {
       const quoteRegex = /("[^"\n]{2,140}"|“[^”\n]{2,140}”)/g;
       let match: RegExpExecArray | null;
@@ -51,41 +66,6 @@ function buildDecorations(doc: ProseMirrorNode): DecorationSet {
         decorations.push(
           Decoration.inline(from, to, {
             class: 'folio-inline-quote',
-          })
-        );
-      }
-
-      const bracketRegex = /\[[^\]\n]+\]/g;
-      while ((match = bracketRegex.exec(node.text)) !== null) {
-        const from = pos + match.index;
-        const to = from + match[0].length;
-        decorations.push(
-          Decoration.inline(from, to, {
-            class: 'folio-bracket-text',
-          })
-        );
-      }
-
-      const parenRegex = /\((?:[^()\n]|\([^()\n]*\))+\)/g;
-      while ((match = parenRegex.exec(node.text)) !== null) {
-        const from = pos + match.index;
-        const to = from + match[0].length;
-        decorations.push(
-          Decoration.inline(from, to, {
-            class: 'folio-paren-text',
-          })
-        );
-      }
-
-      const singleQuoteRegex =
-        /(?:^|[^A-Za-z0-9_])('(?:[^'\n]|'(?=[A-Za-z0-9_]))+'|\u2018(?:[^\u2019\n]|\u2019(?=[A-Za-z0-9_]))+\u2019)(?![A-Za-z0-9_])/g;
-      while ((match = singleQuoteRegex.exec(node.text)) !== null) {
-        const prefixLen = match[0].length - match[1].length;
-        const from = pos + match.index + prefixLen;
-        const to = from + match[1].length;
-        decorations.push(
-          Decoration.inline(from, to, {
-            class: 'folio-single-quote-text',
           })
         );
       }

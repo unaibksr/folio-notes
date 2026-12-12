@@ -11,6 +11,8 @@ const ENTITY_MAP: Record<string, string> = {
 export function stripHtml(html: string): string {
   if (!html) return '';
   return html
+    .replace(/<span\b[^>]*data-type="math-inline"[^>]*>\s*\$([^$]*)\$\s*<\/span>/gi, '$1')
+    .replace(/<div\b[^>]*data-type="math-block"[^>]*>\s*\$\$([\s\S]*?)\$\$\s*<\/div>/gi, ' $1 ')
     .replace(/<(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr|\/blockquote)\b[^>]*>/gi, ' ')
     .replace(/<[^>]+>/g, '')
     .replace(/&(?:nbsp|#160|amp|lt|gt|quot|#39);/gi, (m) => ENTITY_MAP[m.toLowerCase()] ?? ' ')

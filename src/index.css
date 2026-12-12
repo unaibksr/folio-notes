@@ -196,7 +196,7 @@
   font-size: 1.08rem;
   font-weight: 650;
   line-height: 1.45;
-  color: var(--accent-strong);
+  color: var(--text-primary);
   margin-top: 0.95em;
 }
 
@@ -213,15 +213,15 @@
 }
 
 .tiptap-editor .ProseMirror u {
-  color: #0f766e;
-  text-decoration-color: rgba(15, 118, 110, 0.55);
+  color: inherit;
+  text-decoration-color: currentColor;
   text-underline-offset: 3px;
 }
 
 .tiptap-editor .ProseMirror s,
 .tiptap-editor .ProseMirror del {
-  color: #be123c;
-  text-decoration-color: rgba(190, 18, 60, 0.65);
+  color: inherit;
+  text-decoration-color: currentColor;
 }
 
 .tiptap-editor .ProseMirror ul {
@@ -258,7 +258,7 @@
   font-size: 0.86em;
   background-color: var(--code-bg);
   border: 1px solid var(--border-subtle);
-  color: #1d4ed8;
+  color: var(--text-primary);
   font-weight: 500;
   padding: 0.12em 0.38em;
   border-radius: 0.35rem;
@@ -284,9 +284,9 @@
 }
 
 .tiptap-editor .ProseMirror a {
-  color: #2563eb;
+  color: inherit;
   text-decoration: underline;
-  text-decoration-color: rgba(37, 99, 235, 0.45);
+  text-decoration-color: var(--text-muted);
   text-underline-offset: 3px;
   cursor: pointer;
 }
@@ -521,23 +521,10 @@
 /* Custom Editor Enhancements: Inline Quotes, Colon-Prefixed Labels, RTL/Urdu */
 .tiptap-editor .ProseMirror .folio-inline-quote {
   background-color: var(--quote-bg);
-  color: var(--text-primary);
+  color: #78350f;
   border-radius: 0.28rem;
   padding: 0.05em 0.28em;
   font-style: italic;
-}
-
-.tiptap-editor .ProseMirror .folio-bracket-text {
-  color: #2e8b57;
-  font-family: "Fredoka", var(--font-sans);
-}
-
-.tiptap-editor .ProseMirror .folio-paren-text {
-  color: #2B5B84;
-}
-
-.tiptap-editor .ProseMirror .folio-single-quote-text {
-  color: #9F1239;
 }
 
 .tiptap-editor .ProseMirror .folio-colon-label {
@@ -549,6 +536,11 @@
   background-color: var(--label-bg);
   padding: 0.1em 0.42em;
   border-radius: 0.3rem;
+}
+
+.tiptap-editor .ProseMirror .folio-colon-sentence {
+  color: var(--label-color);
+  font-weight: 600;
 }
 
 .tiptap-editor .ProseMirror [dir="rtl"],
@@ -579,7 +571,7 @@ mark.search-highlight {
   padding: 0.5rem 0;
 }
 
-/* AMOLED Dark mode prose contrast overrides */
+/* Dark mode overrides for color-coded prose elements (H1-H3, italics, quotes) */
 html.dark .tiptap-editor .ProseMirror h1 {
   color: #fb7185;
   border-bottom-color: rgba(251, 113, 133, 0.28);
@@ -603,49 +595,17 @@ html.dark .tiptap-editor .ProseMirror i {
   color: #c084fc;
 }
 
-html.dark .tiptap-editor .ProseMirror u {
-  color: #2dd4bf;
-  text-decoration-color: rgba(45, 212, 191, 0.55);
-}
-
-html.dark .tiptap-editor .ProseMirror s,
-html.dark .tiptap-editor .ProseMirror del {
-  color: #fda4af;
-  text-decoration-color: rgba(253, 164, 175, 0.55);
-}
-
 html.dark .tiptap-editor .ProseMirror blockquote {
   border-left-color: var(--accent-strong);
   color: #fde68a;
 }
 
+html.dark .tiptap-editor .ProseMirror .folio-inline-quote {
+  color: #fde68a;
+}
+
 html.dark .tiptap-editor .ProseMirror code {
-  background-color: var(--code-bg);
   border-color: var(--border-color);
-  color: #93c5fd;
-}
-
-html.dark .tiptap-editor .ProseMirror pre code {
-  background: none;
-  border: none;
-  color: #f4f4f6;
-}
-
-html.dark .tiptap-editor .ProseMirror a {
-  color: #60a5fa;
-  text-decoration-color: rgba(96, 165, 250, 0.5);
-}
-
-html.dark .tiptap-editor .ProseMirror .folio-bracket-text {
-  color: #4ade80;
-}
-
-html.dark .tiptap-editor .ProseMirror .folio-paren-text {
-  color: #38bdf8;
-}
-
-html.dark .tiptap-editor .ProseMirror .folio-single-quote-text {
-  color: #f472b6;
 }
 
 @media (max-width: 639px) {
