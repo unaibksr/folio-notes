@@ -35,10 +35,12 @@ export const NoteCard: React.FC<NoteCardProps> = memo(({
   const swipingRef = useRef(false);
   const verticalScrollRef = useRef(false);
 
-  const plainSnippet = useMemo(
-    () => stripHtml(note.content).slice(0, 140) || 'Empty note',
-    [note.content]
-  );
+  const plainSnippet = useMemo(() => {
+    if (note.snippet !== undefined) {
+      return note.snippet.slice(0, 140) || 'Empty note';
+    }
+    return stripHtml(note.content).slice(0, 140) || 'Empty note';
+  }, [note.snippet, note.content]);
 
   const handleTouchStart = (e: React.TouchEvent) => {
     if (isArchived || readOnly) return;

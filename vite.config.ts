@@ -9,7 +9,11 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes('node_modules')) return;
-          if (id.includes('@tiptap') || id.includes('prosemirror')) return 'tiptap';
+          if (id.includes('prosemirror')) return 'prosemirror';
+          if (id.includes('@tiptap')) return 'tiptap';
+          if (id.includes('lowlight') || id.includes('highlight.js')) {
+            return 'code-highlight';
+          }
           if (id.includes('katex')) return 'katex';
           if (
             id.includes('unified') ||

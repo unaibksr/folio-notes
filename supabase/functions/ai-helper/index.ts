@@ -1,12 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-
 interface ChatTurn {
   role: "user" | "assistant";
   content: string;
@@ -16,21 +9,97 @@ interface NoteContext {
   title?: string;
   topic?: string;
   content?: string;
+  selectedText?: string;
 }
 
 interface RequestPayload {
   prompt?: string;
   messages?: ChatTurn[];
   noteContext?: NoteContext;
+  stream?: boolean;
 }
 
 const MAX_NOTE_CHARS = 24000;
 const MAX_FREE_AI_TOTAL_CHARS = 14000;
+const MAX_BODY_BYTES = 120_000;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 24;
 const GEMINI_MODEL = "gemini-2.5-flash";
 const FREE_AI_ENDPOINT = "https://text.pollinations.ai/openai";
 const FREE_AI_MODEL = "openai-fast";
 
-function jsonResponse(body: unknown, status = 200): Response {
+// Sliding-window per-IP rate limiter
+const ipHits = new Map<string, number[]>();
+
+function getCorsHeaders(req: Request): {
+  headers: Record<string, string>;
+  allowed: boolean;
+} {
+  const configured = (Deno.env.get("ALLOWED_ORIGINS") ?? "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
+  const origin = req.headers.get("origin") ?? "";
+
+  if (configured.length === 0) {
+    return {
+      allowed: true,
+      headers: {
+        "Access-Control-Allow-Origin": origin || "*",
+        "Access-Control-Allow-Headers":
+          "authorization, x-client-info, apikey, content-type",
+        "Access-Control-Allow-Methods": "POST, OPTIONS",
+        Vary: "Origin",
+      },
+    };
+  }
+
+  const allowed = !origin || configured.includes(origin);
+  return {
+    allowed,
+    headers: {
+      "Access-Control-Allow-Origin": allowed ? origin || configured[0] : "null",
+      "Access-Control-Allow-Headers":
+        "authorization, x-client-info, apikey, content-type",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      Vary: "Origin",
+    },
+  };
+}
+
+function checkRateLimit(req: Request): boolean {
+  const forwarded = req.headers.get("x-forwarded-for") ?? "";
+  const ip =
+    req.headers.get("cf-connecting-ip") ||
+    forwarded.split(",")[0]?.trim() ||
+    "anonymous";
+  const now = Date.now();
+  const prev = (ipHits.get(ip) ?? []).filter(
+    (t) => now - t < RATE_LIMIT_WINDOW_MS
+  );
+  if (prev.length >= RATE_LIMIT_MAX_REQUESTS) {
+    ipHits.set(ip, prev);
+    return false;
+  }
+  prev.push(now);
+  ipHits.set(ip, prev);
+
+  // Periodic cleanup to bound memory
+  if (ipHits.size > 500) {
+    for (const [key, timestamps] of ipHits) {
+      const active = timestamps.filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
+      if (active.length === 0) ipHits.delete(key);
+      else ipHits.set(key, active);
+    }
+  }
+  return true;
+}
+
+function jsonResponse(
+  body: unknown,
+  status: number,
+  corsHeaders: Record<string, string>
+): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
@@ -47,25 +116,37 @@ function buildSystemInstruction(
 ): string {
   const noteTitle = (noteContext?.title ?? "").trim() || "Untitled Note";
   const noteTopic = (noteContext?.topic ?? "").trim() || "General";
+  const selectedText = (noteContext?.selectedText ?? "").trim();
   const rawContent = (noteContext?.content ?? "").trim();
   const noteContent =
     rawContent.length > maxChars
       ? `${rawContent.slice(0, maxChars)}\n\n[Note truncated for length]`
       : rawContent;
 
-  return [
+  const lines = [
     "You are Folio AI, a friendly, easy-to-understand study and writing assistant embedded inside a minimalist notes app.",
     "Always explain things clearly using simple, everyday vocabulary at CEFR A1 to B2 level. Avoid complex, obscure, or overly academic words.",
     "If the note contains a difficult or technical term, explain it in plain, simple words with a short everyday example.",
     "Keep sentences short and easy to follow, using simple bullet points when helpful.",
-    "Help the user understand the note's topic, clarify concepts, summarize, or answer questions about the note's text.",
+    "Do not wrap plain numbers (such as 5 or 10) in $...$ LaTeX delimiters. Write plain numbers normally, and only use $...$ or $$...$$ for actual mathematical expressions, equations, fractions, or symbols.",
+    "Help the user understand the note's topic, clarify concepts, summarize, quiz them, or answer questions about the note's text.",
     "Stay grounded in the note when the user asks about it, and clearly expand with helpful background knowledge when asked about the topic.",
     "If the note is written in Urdu or Arabic, respond naturally in simple, easy-to-understand wording in the same language unless the user asks in English.",
     "",
     `Note Title: ${noteTitle}`,
     `Folder / Topic: ${noteTopic}`,
-    noteContent ? `Note Content:\n"""\n${noteContent}\n"""` : "Note Content: (empty note)",
-  ].join("\n");
+  ];
+
+  if (selectedText) {
+    lines.push(`Highlighted Selection:\n"""\n${selectedText.slice(0, 3000)}\n"""`);
+  }
+  lines.push(
+    noteContent
+      ? `Note Content:\n"""\n${noteContent}\n"""`
+      : "Note Content: (empty note)"
+  );
+
+  return lines.join("\n");
 }
 
 function buildFreeAiMessages(
@@ -108,6 +189,180 @@ function buildFreeAiMessages(
     ...recentHistory,
     { role: "user", content: safePrompt },
   ];
+}
+
+function pipeUpstreamSseToNormalizedSse(
+  upstreamBody: ReadableStream<Uint8Array>,
+  extractDelta: (parsed: unknown) => string,
+  corsHeaders: Record<string, string>
+): Response {
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const reader = upstreamBody.getReader();
+      let buffer = "";
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop() ?? "";
+
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line || !line.startsWith("data:")) continue;
+            const payload = line.slice(5).trim();
+            if (!payload || payload === "[DONE]") continue;
+            try {
+              const parsed = JSON.parse(payload);
+              const delta = extractDelta(parsed);
+              if (delta) {
+                controller.enqueue(
+                  encoder.encode(`data: ${JSON.stringify({ delta })}\n\n`)
+                );
+              }
+            } catch {
+              // Ignore partial frames
+            }
+          }
+        }
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        controller.close();
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Stream failed";
+        controller.enqueue(
+          encoder.encode(`data: ${JSON.stringify({ error: message })}\n\n`)
+        );
+        controller.close();
+      }
+    },
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      ...corsHeaders,
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+    },
+  });
+}
+
+async function streamGemini(
+  apiKey: string,
+  systemInstruction: string,
+  history: ChatTurn[],
+  prompt: string,
+  corsHeaders: Record<string, string>
+): Promise<Response> {
+  const contents = [
+    ...history.map((m) => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.content }],
+    })),
+    { role: "user", parts: [{ text: prompt }] },
+  ];
+
+  const geminiRes = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:streamGenerateContent?alt=sse&key=${encodeURIComponent(
+      apiKey
+    )}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents,
+        generationConfig: { temperature: 0.5, maxOutputTokens: 1500 },
+      }),
+    }
+  );
+
+  if (!geminiRes.ok || !geminiRes.body) {
+    const errData = await geminiRes.json().catch(() => ({}));
+    throw new Error(
+      errData?.error?.message || `Gemini stream error (${geminiRes.status})`
+    );
+  }
+
+  return pipeUpstreamSseToNormalizedSse(
+    geminiRes.body,
+    (parsed) => {
+      const p = parsed as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      return (
+        p?.candidates?.[0]?.content?.parts
+          ?.map((part) => part.text ?? "")
+          .join("") ?? ""
+      );
+    },
+    corsHeaders
+  );
+}
+
+async function streamFreeAi(
+  noteContext: NoteContext | undefined,
+  history: ChatTurn[],
+  prompt: string,
+  corsHeaders: Record<string, string>
+): Promise<Response> {
+  const messages = buildFreeAiMessages(noteContext, history, prompt);
+
+  const res = await fetch(FREE_AI_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: FREE_AI_MODEL,
+      messages,
+      temperature: 0.5,
+      stream: true,
+    }),
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(
+      errData?.error?.message || `Free AI stream error (${res.status})`
+    );
+  }
+
+  const contentType = res.headers.get("content-type") ?? "";
+  if (contentType.includes("application/json") || !res.body) {
+    const data = await res.json().catch(() => ({}));
+    const reply = String(data?.choices?.[0]?.message?.content ?? "").trim();
+    const body = `data: ${JSON.stringify({ delta: reply })}\n\ndata: [DONE]\n\n`;
+    return new Response(body, {
+      status: 200,
+      headers: {
+        ...corsHeaders,
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache",
+      },
+    });
+  }
+
+  return pipeUpstreamSseToNormalizedSse(
+    res.body,
+    (parsed) => {
+      const p = parsed as {
+        choices?: Array<{
+          delta?: { content?: string };
+          message?: { content?: string };
+        }>;
+      };
+      return (
+        p?.choices?.[0]?.delta?.content ??
+        p?.choices?.[0]?.message?.content ??
+        ""
+      );
+    },
+    corsHeaders
+  );
 }
 
 async function callGemini(
@@ -198,24 +453,50 @@ async function callFreeAi(
 }
 
 Deno.serve(async (req: Request) => {
+  const { headers: corsHeaders, allowed } = getCorsHeaders(req);
+
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return new Response("ok", { status: allowed ? 200 : 403, headers: corsHeaders });
+  }
+
+  if (!allowed) {
+    return jsonResponse({ error: "Origin not allowed" }, 403, corsHeaders);
   }
 
   if (req.method !== "POST") {
-    return jsonResponse({ error: "Method not allowed" }, 405);
+    return jsonResponse({ error: "Method not allowed" }, 405, corsHeaders);
+  }
+
+  if (!checkRateLimit(req)) {
+    return jsonResponse(
+      {
+        error: "RATE_LIMITED",
+        message: "Too many AI requests. Please wait a minute and try again.",
+      },
+      429,
+      corsHeaders
+    );
+  }
+
+  const contentLength = Number(req.headers.get("content-length") ?? "0");
+  if (contentLength > MAX_BODY_BYTES) {
+    return jsonResponse({ error: "Payload too large" }, 413, corsHeaders);
   }
 
   let payload: RequestPayload;
   try {
-    payload = (await req.json()) as RequestPayload;
+    const rawBody = await req.text();
+    if (rawBody.length > MAX_BODY_BYTES) {
+      return jsonResponse({ error: "Payload too large" }, 413, corsHeaders);
+    }
+    payload = JSON.parse(rawBody) as RequestPayload;
   } catch {
-    return jsonResponse({ error: "Invalid JSON body" }, 400);
+    return jsonResponse({ error: "Invalid JSON body" }, 400, corsHeaders);
   }
 
   const prompt = (payload.prompt ?? "").trim();
   if (!prompt) {
-    return jsonResponse({ error: "Prompt is required" }, 400);
+    return jsonResponse({ error: "Prompt is required" }, 400, corsHeaders);
   }
 
   const history = Array.isArray(payload.messages)
@@ -225,10 +506,24 @@ Deno.serve(async (req: Request) => {
   const apiKey = Deno.env.get("GEMINI_API_KEY");
 
   try {
+    if (payload.stream) {
+      if (apiKey) {
+        const systemInstruction = buildSystemInstruction(payload.noteContext);
+        return await streamGemini(
+          apiKey,
+          systemInstruction,
+          history,
+          prompt,
+          corsHeaders
+        );
+      }
+      return await streamFreeAi(payload.noteContext, history, prompt, corsHeaders);
+    }
+
     if (apiKey) {
       const systemInstruction = buildSystemInstruction(payload.noteContext);
       const reply = await callGemini(apiKey, systemInstruction, history, prompt);
-      return jsonResponse({ reply, model: GEMINI_MODEL }, 200);
+      return jsonResponse({ reply, model: GEMINI_MODEL }, 200, corsHeaders);
     }
 
     const { reply, model } = await callFreeAi(
@@ -236,9 +531,9 @@ Deno.serve(async (req: Request) => {
       history,
       prompt
     );
-    return jsonResponse({ reply, model }, 200);
+    return jsonResponse({ reply, model }, 200, corsHeaders);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
-    return jsonResponse({ error: "AI_ERROR", message }, 502);
+    return jsonResponse({ error: "AI_ERROR", message }, 502, corsHeaders);
   }
 });

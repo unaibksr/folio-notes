@@ -1,6 +1,11 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { Folder, Note } from '../types/note';
-import { ARCHIVE_RETENTION_MS, generateId } from '../utils/text';
+import type {
+  Folder,
+  Note,
+  PersistedAiChat,
+  PersistedAiMessage,
+} from '../types/note';
+import { ARCHIVE_RETENTION_MS, generateId, stripHtml } from '../utils/text';
 
 interface FolioDB extends DBSchema {
   notes: {
@@ -18,13 +23,15 @@ interface FolioDB extends DBSchema {
       'by-updatedAt': number;
     };
   };
+  aiChats: {
+    key: string;
+    value: PersistedAiChat;
+  };
 }
 
 const DB_NAME = 'folio-notes-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const PENDING_REMOTE_DELETES_KEY = 'folio-pending-remote-note-deletes';
-const DATA_RESET_EPOCH_KEY = 'folio-data-reset-epoch';
-const CURRENT_DATA_RESET_EPOCH = 'folio-clean-slate-2026-12-05';
 const BROADCAST_CHANNEL_NAME = 'folio-local-db-sync';
 
 const TAB_ID = generateId();
@@ -61,6 +68,30 @@ export function subscribeCrossTabDbChanges(listener: () => void): () => void {
   };
 }
 
+export function enrichNoteDerivedText(note: Note): Note {
+  if (note.plainText !== undefined && note.snippet !== undefined) {
+    return note;
+  }
+  const plainText = note.plainText ?? stripHtml(note.content);
+  const snippet = note.snippet ?? plainText.slice(0, 160);
+  return {
+    ...note,
+    plainText,
+    snippet,
+  };
+}
+
+function withFreshDerivedText(note: Note): Note {
+  const plainText =
+    note.plainText !== undefined ? note.plainText : stripHtml(note.content);
+  const snippet = plainText.slice(0, 160);
+  return {
+    ...note,
+    plainText,
+    snippet,
+  };
+}
+
 function loadPendingRemoteDeleteSet(): Set<string> {
   const combined = new Set<string>(memoryPendingDeletes);
   if (typeof window === 'undefined') return combined;
@@ -88,7 +119,10 @@ function persistPendingRemoteDeleteSet(set: Set<string>): void {
     if (set.size === 0) {
       window.localStorage.removeItem(PENDING_REMOTE_DELETES_KEY);
     } else {
-      window.localStorage.setItem(PENDING_REMOTE_DELETES_KEY, JSON.stringify(Array.from(set)));
+      window.localStorage.setItem(
+        PENDING_REMOTE_DELETES_KEY,
+        JSON.stringify(Array.from(set))
+      );
     }
   } catch {
     // Ignore storage quota errors
@@ -137,8 +171,13 @@ export function getDb(): Promise<IDBPDatabase<FolioDB>> {
           noteStore.createIndex('by-folderId', 'folderId');
         }
         if (!db.objectStoreNames.contains('folders')) {
-          const folderStore = db.createObjectStore('folders', { keyPath: 'id' });
+          const folderStore = db.createObjectStore('folders', {
+            keyPath: 'id',
+          });
           folderStore.createIndex('by-updatedAt', 'updatedAt');
+        }
+        if (!db.objectStoreNames.contains('aiChats')) {
+          db.createObjectStore('aiChats', { keyPath: 'noteId' });
         }
       },
       blocking(_currentVersion, _blockedVersion, event) {
@@ -156,10 +195,26 @@ export function getDb(): Promise<IDBPDatabase<FolioDB>> {
   return dbPromise;
 }
 
+/** Used by unit tests to reset the cached DB connection between test runs. */
+export async function resetDbConnectionForTests(): Promise<void> {
+  if (dbPromise) {
+    try {
+      const db = await dbPromise;
+      db.close();
+    } catch {
+      // ignore
+    }
+    dbPromise = null;
+  }
+  memoryPendingDeletes.clear();
+}
+
 export async function getAllNotes(includeDeleted = false): Promise<Note[]> {
   const db = await getDb();
   const all = await db.getAll('notes');
-  const filtered = includeDeleted ? all : all.filter((n) => !n.deleted);
+  const filtered = (includeDeleted ? all : all.filter((n) => !n.deleted)).map(
+    enrichNoteDerivedText
+  );
   return filtered.sort((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
     return b.updatedAt - a.updatedAt;
@@ -168,7 +223,8 @@ export async function getAllNotes(includeDeleted = false): Promise<Note[]> {
 
 export async function getNoteById(id: string): Promise<Note | undefined> {
   const db = await getDb();
-  return db.get('notes', id);
+  const note = await db.get('notes', id);
+  return note ? enrichNoteDerivedText(note) : undefined;
 }
 
 export async function getFolderById(id: string): Promise<Folder | undefined> {
@@ -178,12 +234,17 @@ export async function getFolderById(id: string): Promise<Folder | undefined> {
 
 export async function saveNote(note: Note): Promise<Note> {
   const db = await getDb();
-  await db.put('notes', note);
-  if (!note.deleted) {
-    clearPendingRemoteNoteDeletes([note.id]);
+  const normalized = withFreshDerivedText({
+    ...note,
+    plainText:
+      note.plainText !== undefined ? note.plainText : stripHtml(note.content),
+  });
+  await db.put('notes', normalized);
+  if (!normalized.deleted) {
+    clearPendingRemoteNoteDeletes([normalized.id]);
   }
   notifyCrossTabDbChanged();
-  return note;
+  return normalized;
 }
 
 export async function softDeleteNote(id: string): Promise<Note | undefined> {
@@ -195,13 +256,13 @@ export async function softDeleteNote(id: string): Promise<Note | undefined> {
     return undefined;
   }
   const now = nextMonotonicTimestamp(existing.updatedAt);
-  const updated: Note = {
+  const updated: Note = enrichNoteDerivedText({
     ...existing,
     deleted: true,
     deletedAt: now,
     synced: false,
     updatedAt: now,
-  };
+  });
   await tx.store.put(updated);
   await tx.done;
   notifyCrossTabDbChanged();
@@ -220,14 +281,14 @@ export async function restoreNote(id: string): Promise<Note | undefined> {
     }
   }
   const now = nextMonotonicTimestamp(existing.updatedAt);
-  const updated: Note = {
+  const updated: Note = enrichNoteDerivedText({
     ...existing,
     folderId,
     deleted: false,
     deletedAt: null,
     synced: false,
     updatedAt: now,
-  };
+  });
   await db.put('notes', updated);
   clearPendingRemoteNoteDeletes([id]);
   notifyCrossTabDbChanged();
@@ -237,21 +298,32 @@ export async function restoreNote(id: string): Promise<Note | undefined> {
 export async function permanentlyDeleteNote(id: string): Promise<void> {
   const db = await getDb();
   queuePendingRemoteNoteDeletes([id]);
-  await db.delete('notes', id);
+  const tx = db.transaction(['notes', 'aiChats'], 'readwrite');
+  await tx.objectStore('notes').delete(id);
+  await tx.objectStore('aiChats').delete(id);
+  await tx.done;
   notifyCrossTabDbChanged();
 }
 
-export async function purgeExpiredArchivedNotes(now = Date.now()): Promise<string[]> {
+export async function purgeExpiredArchivedNotes(
+  now = Date.now()
+): Promise<string[]> {
   const db = await getDb();
   const all = await db.getAll('notes');
   const expiredIds = all
-    .filter((n) => n.deleted && now - (n.deletedAt ?? n.updatedAt) >= ARCHIVE_RETENTION_MS)
+    .filter(
+      (n) =>
+        n.deleted && now - (n.deletedAt ?? n.updatedAt) >= ARCHIVE_RETENTION_MS
+    )
     .map((n) => n.id);
   if (expiredIds.length === 0) return [];
   queuePendingRemoteNoteDeletes(expiredIds);
-  const tx = db.transaction('notes', 'readwrite');
+  const tx = db.transaction(['notes', 'aiChats'], 'readwrite');
+  const noteStore = tx.objectStore('notes');
+  const chatStore = tx.objectStore('aiChats');
   for (const id of expiredIds) {
-    await tx.store.delete(id);
+    await noteStore.delete(id);
+    await chatStore.delete(id);
   }
   await tx.done;
   notifyCrossTabDbChanged();
@@ -264,9 +336,12 @@ export async function emptyArchive(): Promise<string[]> {
   const archivedIds = all.filter((n) => n.deleted).map((n) => n.id);
   if (archivedIds.length === 0) return [];
   queuePendingRemoteNoteDeletes(archivedIds);
-  const tx = db.transaction('notes', 'readwrite');
+  const tx = db.transaction(['notes', 'aiChats'], 'readwrite');
+  const noteStore = tx.objectStore('notes');
+  const chatStore = tx.objectStore('aiChats');
   for (const id of archivedIds) {
-    await tx.store.delete(id);
+    await noteStore.delete(id);
+    await chatStore.delete(id);
   }
   await tx.done;
   notifyCrossTabDbChanged();
@@ -392,7 +467,9 @@ export async function applyRemoteFolders(
         color: rf.color,
         updatedAt: rf.updatedAt,
         deleted: rf.deleted,
-        deletedAt: rf.deleted ? (rf.deletedAt ?? cur?.deletedAt ?? rf.updatedAt) : null,
+        deletedAt: rf.deleted
+          ? (rf.deletedAt ?? cur?.deletedAt ?? rf.updatedAt)
+          : null,
         synced: true,
       });
       if (rf.deleted) newlyDeletedFolderIds.add(rf.id);
@@ -437,9 +514,36 @@ export async function applyRemoteNotes(
     if (pendingDeletes.has(rn.id)) continue;
     const cur = await tx.store.get(rn.id);
     if (!cur || rn.updatedAt > cur.updatedAt) {
+      // Conflict safety net: if local note had unsynced offline edits with different content,
+      // preserve a "(Conflict Copy)" before applying the newer remote version.
+      if (
+        cur &&
+        !cur.synced &&
+        !cur.deleted &&
+        !rn.deleted &&
+        (cur.content.trim() !== rn.content.trim() ||
+          cur.title.trim() !== rn.title.trim()) &&
+        cur.content.trim().length > 0
+      ) {
+        const conflictCopy = withFreshDerivedText({
+          ...cur,
+          id: generateId(),
+          title: `${cur.title.trim() || 'Untitled Note'} (Conflict Copy)`,
+          pinned: false,
+          synced: false,
+          updatedAt: nextMonotonicTimestamp(rn.updatedAt),
+        });
+        await tx.store.put(conflictCopy);
+      }
+
+      const plainText = stripHtml(rn.content);
       await tx.store.put({
         ...rn,
-        deletedAt: rn.deleted ? (rn.deletedAt ?? cur?.deletedAt ?? rn.updatedAt) : null,
+        plainText,
+        snippet: plainText.slice(0, 160),
+        deletedAt: rn.deleted
+          ? (rn.deletedAt ?? cur?.deletedAt ?? rn.updatedAt)
+          : null,
         synced: true,
       });
       changed = true;
@@ -458,15 +562,16 @@ export async function reconcileMissingRemoteNotes(
   remoteNoteIds: Set<string>
 ): Promise<boolean> {
   const db = await getDb();
-  const tx = db.transaction('notes', 'readwrite');
-  const allLocal = await tx.store.getAll();
+  const tx = db.transaction(['notes', 'aiChats'], 'readwrite');
+  const noteStore = tx.objectStore('notes');
+  const chatStore = tx.objectStore('aiChats');
+  const allLocal = await noteStore.getAll();
   let changed = false;
 
   for (const local of allLocal) {
-    // If a note was previously synced to Supabase and has no pending local edits,
-    // its absence from the full remote ID set means another device permanently deleted it.
     if (local.synced && !remoteNoteIds.has(local.id)) {
-      await tx.store.delete(local.id);
+      await noteStore.delete(local.id);
+      await chatStore.delete(local.id);
       changed = true;
     }
   }
@@ -476,12 +581,17 @@ export async function reconcileMissingRemoteNotes(
   return changed;
 }
 
-export async function removeRemotelyDeletedNoteById(id: string): Promise<boolean> {
+export async function removeRemotelyDeletedNoteById(
+  id: string
+): Promise<boolean> {
   const db = await getDb();
-  const tx = db.transaction('notes', 'readwrite');
-  const cur = await tx.store.get(id);
+  const tx = db.transaction(['notes', 'aiChats'], 'readwrite');
+  const noteStore = tx.objectStore('notes');
+  const chatStore = tx.objectStore('aiChats');
+  const cur = await noteStore.get(id);
   if (cur && cur.synced) {
-    await tx.store.delete(id);
+    await noteStore.delete(id);
+    await chatStore.delete(id);
     await tx.done;
     notifyCrossTabDbChanged();
     return true;
@@ -490,7 +600,9 @@ export async function removeRemotelyDeletedNoteById(id: string): Promise<boolean
   return false;
 }
 
-export async function removeRemotelyDeletedFolderById(id: string): Promise<boolean> {
+export async function removeRemotelyDeletedFolderById(
+  id: string
+): Promise<boolean> {
   const db = await getDb();
   const tx = db.transaction(['folders', 'notes'], 'readwrite');
   const folderStore = tx.objectStore('folders');
@@ -557,21 +669,51 @@ export async function reconcileMissingRemoteFolders(
   return changed;
 }
 
-export async function seedInitialDataIfEmpty(): Promise<void> {
-  if (typeof window === 'undefined') return;
+export async function getAiChatHistory(
+  noteId: string
+): Promise<PersistedAiMessage[]> {
+  if (!noteId) return [];
   try {
-    const appliedEpoch = window.localStorage.getItem(DATA_RESET_EPOCH_KEY);
-    if (appliedEpoch !== CURRENT_DATA_RESET_EPOCH) {
-      const db = await getDb();
-      const tx = db.transaction(['notes', 'folders'], 'readwrite');
-      await tx.objectStore('notes').clear();
-      await tx.objectStore('folders').clear();
-      await tx.done;
-      persistPendingRemoteDeleteSet(new Set());
-      window.localStorage.setItem(DATA_RESET_EPOCH_KEY, CURRENT_DATA_RESET_EPOCH);
-      notifyCrossTabDbChanged();
-    }
+    const db = await getDb();
+    const record = await db.get('aiChats', noteId);
+    return record?.messages ?? [];
   } catch {
-    // Ignore storage errors
+    return [];
   }
+}
+
+export async function saveAiChatHistory(
+  noteId: string,
+  messages: PersistedAiMessage[]
+): Promise<void> {
+  if (!noteId) return;
+  try {
+    const db = await getDb();
+    if (messages.length === 0) {
+      await db.delete('aiChats', noteId);
+      return;
+    }
+    await db.put('aiChats', {
+      noteId,
+      messages: messages.slice(-40),
+      updatedAt: Date.now(),
+    });
+  } catch {
+    // Non-critical persistence; ignore quota errors
+  }
+}
+
+export async function clearAiChatHistory(noteId: string): Promise<void> {
+  if (!noteId) return;
+  try {
+    const db = await getDb();
+    await db.delete('aiChats', noteId);
+  } catch {
+    // Ignore errors
+  }
+}
+
+export async function seedInitialDataIfEmpty(): Promise<void> {
+  // Warm up IndexedDB connection safely without ever clearing existing notes/folders.
+  await getDb();
 }

@@ -1,4 +1,9 @@
-import { isSupabaseConfigured, supabase } from './supabaseClient';
+import {
+  isSupabaseConfigured,
+  supabase,
+  supabaseAnonKey,
+  supabaseUrl,
+} from './supabaseClient';
 
 export interface AiMessage {
   id: string;
@@ -11,6 +16,7 @@ export interface AiNoteContext {
   title: string;
   topic?: string;
   content: string;
+  selectedText?: string;
 }
 
 export type AiErrorCode = 'MISSING_API_KEY' | 'API_ERROR';
@@ -34,7 +40,9 @@ const MAX_FREE_AI_TOTAL_CHARS = 14000;
 
 export function getStoredGeminiApiKey(): string {
   try {
-    return (localStorage.getItem(GEMINI_API_KEY_STORAGE) || '').trim();
+    return (sessionStorage.getItem(GEMINI_API_KEY_STORAGE) ||
+      localStorage.getItem(GEMINI_API_KEY_STORAGE) ||
+      '').trim();
   } catch {
     return '';
   }
@@ -43,10 +51,12 @@ export function getStoredGeminiApiKey(): string {
 export function setStoredGeminiApiKey(key: string): void {
   try {
     const trimmed = key.trim();
+    // Prefer sessionStorage so personal API keys do not linger indefinitely on shared browsers
+    localStorage.removeItem(GEMINI_API_KEY_STORAGE);
     if (trimmed) {
-      localStorage.setItem(GEMINI_API_KEY_STORAGE, trimmed);
+      sessionStorage.setItem(GEMINI_API_KEY_STORAGE, trimmed);
     } else {
-      localStorage.removeItem(GEMINI_API_KEY_STORAGE);
+      sessionStorage.removeItem(GEMINI_API_KEY_STORAGE);
     }
   } catch {
     // ignore storage errors
@@ -59,26 +69,40 @@ function buildSystemInstruction(
 ): string {
   const title = noteContext.title.trim() || 'Untitled Note';
   const topic = noteContext.topic?.trim() || 'General';
+  const selectedText = (noteContext.selectedText || '').trim();
   const raw = noteContext.content.trim();
   const content =
     raw.length > maxChars
       ? `${raw.slice(0, maxChars)}\n\n[Note truncated for length]`
       : raw;
 
-  return [
+  const lines = [
     'You are Folio AI, a friendly, easy-to-understand study and writing assistant embedded inside a minimalist notes app.',
     'Always explain things clearly using simple, everyday vocabulary at CEFR A1 to B2 level. Avoid complex, obscure, or overly academic words.',
     'If the note contains a difficult or technical term, explain it in plain, simple words with a short everyday example.',
     'Keep sentences short and easy to follow, using simple bullet points when helpful.',
     'Do not wrap plain numbers (such as 5 or 10) in $...$ LaTeX delimiters. Write plain numbers normally, and only use $...$ or $$...$$ for actual mathematical expressions, equations, fractions, or symbols.',
-    "Help the user understand the note's topic, clarify concepts, summarize, or answer questions about the note's text.",
+    "Help the user understand the note's topic, clarify concepts, summarize, create quizzes/flashcards, or answer questions about the note's text.",
     'Stay grounded in the note when the user asks about it, and clearly expand with helpful background knowledge when asked about the topic.',
     'If the note is written in Urdu or Arabic, respond naturally in simple, easy-to-understand wording in the same language unless the user asks in English.',
     '',
     `Note Title: ${title}`,
     `Folder / Topic: ${topic}`,
-    content ? `Note Content:\n"""\n${content}\n"""` : 'Note Content: (empty note)',
-  ].join('\n');
+  ];
+
+  if (selectedText) {
+    lines.push(
+      `Highlighted Selection:\n"""\n${selectedText.slice(0, 3000)}\n"""`
+    );
+  }
+
+  lines.push(
+    content
+      ? `Note Content:\n"""\n${content}\n"""`
+      : 'Note Content: (empty note)'
+  );
+
+  return lines.join('\n');
 }
 
 function buildFreeAiMessages(
@@ -89,7 +113,6 @@ function buildFreeAiMessages(
   const safePrompt =
     prompt.length > 2500 ? `${prompt.slice(0, 2500)}…` : prompt;
 
-  // Keep up to last 6 turns within a 3,000-char budget for history
   const recentHistory: Array<{ role: 'user' | 'assistant'; content: string }> =
     [];
   let historyChars = 0;
@@ -151,19 +174,22 @@ async function readSseStream(
       if (!payload || payload === '[DONE]') continue;
 
       try {
-        const parsed: unknown = JSON.parse(payload);
+        const parsed = JSON.parse(payload) as { error?: string };
+        if (parsed && typeof parsed === 'object' && parsed.error) {
+          throw new AiError('API_ERROR', String(parsed.error));
+        }
         const delta = extractDelta(parsed);
         if (delta) {
           accumulated += delta;
           onToken?.(accumulated);
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof AiError) throw err;
         // Ignore malformed or partial SSE JSON frames
       }
     }
   }
 
-  // Process any trailing buffered line
   const trailing = buffer.trim();
   if (trailing.startsWith('data:')) {
     const payload = trailing.slice(5).trim();
@@ -208,13 +234,12 @@ async function callGeminiDirect(
       body: JSON.stringify({
         systemInstruction: {
           parts: [
-            { text: buildSystemInstruction(noteContext, MAX_NOTE_CHARS_ONLINE) },
+            {
+              text: buildSystemInstruction(noteContext, MAX_NOTE_CHARS_ONLINE),
+            },
           ],
         },
-        contents: [
-          ...history,
-          { role: 'user', parts: [{ text: prompt }] },
-        ],
+        contents: [...history, { role: 'user', parts: [{ text: prompt }] }],
         generationConfig: {
           temperature: 0.5,
           maxOutputTokens: 1500,
@@ -248,6 +273,86 @@ async function callGeminiDirect(
   if (!reply) {
     throw new AiError('API_ERROR', 'Gemini returned an empty response.');
   }
+  return reply;
+}
+
+async function callEdgeFunctionStreaming(
+  prompt: string,
+  messages: AiMessage[],
+  noteContext: AiNoteContext,
+  onToken?: (accumulated: string) => void,
+  signal?: AbortSignal
+): Promise<string> {
+  if (!supabase || !supabaseUrl || !supabaseAnonKey) {
+    throw new AiError('API_ERROR', 'Supabase Edge Function unavailable.');
+  }
+
+  const history = messages.slice(-12).map((m) => ({
+    role: m.role,
+    content: m.content,
+  }));
+
+  let bearerToken = supabaseAnonKey;
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (session?.access_token) {
+      bearerToken = session.access_token;
+    }
+  } catch {
+    // Use anon key
+  }
+
+  const endpoint = `${supabaseUrl.replace(/\/$/, '')}/functions/v1/ai-helper`;
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: supabaseAnonKey,
+      Authorization: `Bearer ${bearerToken}`,
+    },
+    signal,
+    body: JSON.stringify({
+      prompt,
+      messages: history,
+      noteContext,
+      stream: true,
+    }),
+  });
+
+  if (!response.ok) {
+    const errData = await response.json().catch(() => ({}));
+    throw new AiError(
+      'API_ERROR',
+      errData?.message ||
+        errData?.error ||
+        `Edge Function failed (${response.status})`
+    );
+  }
+
+  const contentType = response.headers.get('content-type') || '';
+  if (contentType.includes('text/event-stream')) {
+    const reply = await readSseStream(
+      response,
+      (parsed) => {
+        const p = parsed as { delta?: string };
+        return typeof p?.delta === 'string' ? p.delta : '';
+      },
+      onToken
+    );
+    if (!reply) {
+      throw new AiError('API_ERROR', 'Empty streamed reply from Edge Function.');
+    }
+    return reply;
+  }
+
+  const data = (await response.json().catch(() => ({}))) as { reply?: string };
+  const reply = String(data?.reply ?? '').trim();
+  if (!reply) {
+    throw new AiError('API_ERROR', 'Empty reply from Edge Function.');
+  }
+  onToken?.(reply);
   return reply;
 }
 
@@ -325,7 +430,7 @@ export async function askNoteAi(params: {
 
   const localKey = getStoredGeminiApiKey();
 
-  // 1. Prefer user's explicit in-app Gemini key if provided
+  // 1. Prefer user's explicit in-session Gemini key if provided
   if (localKey) {
     return callGeminiDirect(
       localKey,
@@ -337,29 +442,24 @@ export async function askNoteAi(params: {
     );
   }
 
-  // 2. Try Supabase Edge Function (uses Gemini if configured, otherwise free AI)
+  // 2. Try Supabase Edge Function with live SSE streaming
   if (isSupabaseConfigured && supabase) {
     try {
-      const history = messages.slice(-12).map((m) => ({
-        role: m.role,
-        content: m.content,
-      }));
-
-      const { data, error } = await supabase.functions.invoke('ai-helper', {
-        body: {
-          prompt,
-          messages: history,
-          noteContext,
-        },
-      });
-
-      if (!error && data?.reply) {
-        const reply = String(data.reply);
-        onToken?.(reply);
-        return reply;
+      return await callEdgeFunctionStreaming(
+        prompt,
+        messages,
+        noteContext,
+        onToken,
+        signal
+      );
+    } catch (err) {
+      if (
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        throw err;
       }
-    } catch {
-      // Fall back to direct free AI endpoint below
+      // Fall back to direct free AI endpoint if Edge Function isn't deployed
     }
   }
 

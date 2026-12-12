@@ -42,10 +42,10 @@ export const StartupFolderPrompt: React.FC<StartupFolderPromptProps> = ({
                 className="text-lg font-bold tracking-tight text-[var(--text-primary)]"
                 style={{ fontFamily: 'var(--font-serif)' }}
               >
-                Select Folder
+                Select Workspace
               </h2>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                Choose whose workspace you want to open
+                Choose a view-only class folder or open Sir Unaib
               </p>
             </div>
           </div>
@@ -62,7 +62,7 @@ export const StartupFolderPrompt: React.FC<StartupFolderPromptProps> = ({
         </div>
 
         <div className="space-y-2.5 overflow-y-auto pr-0.5">
-          {/* Teacher (Full Access) */}
+          {/* Teacher (Full Access — One Click) */}
           <button
             type="button"
             onClick={() => onSelectScope({ kind: 'teacher' })}
@@ -93,19 +93,26 @@ export const StartupFolderPrompt: React.FC<StartupFolderPromptProps> = ({
           </button>
 
           {/* Dynamic Folder List (View-Only) */}
-          {folders.length > 0 && (
-            <div className="pt-1 space-y-2">
-              <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Folders (View Only)
+          <div className="pt-1 space-y-2">
+            <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Class Folders (View Only)
+            </div>
+            {folders.length === 0 ? (
+              <div className="p-3.5 rounded-xl border border-dashed border-[var(--border-color)] text-center text-xs text-[var(--text-muted)]">
+                No folders published yet. Open Sir Unaib to create folders and notes.
               </div>
-              {folders.map((folder) => {
+            ) : (
+              folders.map((folder) => {
                 const isSelected =
-                  currentScope?.kind === 'folder' && currentScope.folderId === folder.id;
+                  currentScope?.kind === 'folder' &&
+                  currentScope.folderId === folder.id;
                 return (
                   <button
                     key={folder.id}
                     type="button"
-                    onClick={() => onSelectScope({ kind: 'folder', folderId: folder.id })}
+                    onClick={() =>
+                      onSelectScope({ kind: 'folder', folderId: folder.id })
+                    }
                     className={`w-full flex items-center gap-3.5 p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
                       isSelected
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-2 ring-[var(--accent-soft)]'
@@ -116,7 +123,10 @@ export const StartupFolderPrompt: React.FC<StartupFolderPromptProps> = ({
                       className="w-10 h-10 rounded-xl border border-[var(--border-color)] flex items-center justify-center shrink-0"
                       style={{ backgroundColor: `${folder.color}18` }}
                     >
-                      <FolderIcon className="w-5 h-5" style={{ color: folder.color }} />
+                      <FolderIcon
+                        className="w-5 h-5"
+                        style={{ color: folder.color }}
+                      />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
@@ -135,9 +145,9 @@ export const StartupFolderPrompt: React.FC<StartupFolderPromptProps> = ({
                     </div>
                   </button>
                 );
-              })}
-            </div>
-          )}
+              })
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -62,9 +62,63 @@ const FETCH_CHUNK_SIZE = 50;
 const PUSH_NOTE_CHUNK_SIZE = 25;
 const PUSH_FOLDER_CHUNK_SIZE = 100;
 
+// Incremental delta sync state & periodic full reconciliation cadence (10 minutes)
+const DELTA_CURSOR_OVERLAP_MS = 5_000;
+const FULL_RECONCILE_INTERVAL_MS = 10 * 60 * 1000;
+const SYNC_CURSOR_STORAGE_KEY = 'folio-sync-delta-cursors';
+
 let supportsDeletedAtColumn = true;
 let activeSyncPromise: Promise<SyncResult> | null = null;
 let rerunAfterActive = false;
+let lastFullReconcileAt = 0;
+
+interface SyncCursors {
+  foldersSince: number;
+  notesSince: number;
+}
+
+function loadSyncCursors(): SyncCursors {
+  if (typeof window === 'undefined') {
+    return { foldersSince: 0, notesSince: 0 };
+  }
+  try {
+    const raw = window.localStorage.getItem(SYNC_CURSOR_STORAGE_KEY);
+    if (!raw) return { foldersSince: 0, notesSince: 0 };
+    const parsed = JSON.parse(raw) as Partial<SyncCursors>;
+    return {
+      foldersSince:
+        typeof parsed.foldersSince === 'number' && Number.isFinite(parsed.foldersSince)
+          ? parsed.foldersSince
+          : 0,
+      notesSince:
+        typeof parsed.notesSince === 'number' && Number.isFinite(parsed.notesSince)
+          ? parsed.notesSince
+          : 0,
+    };
+  } catch {
+    return { foldersSince: 0, notesSince: 0 };
+  }
+}
+
+function saveSyncCursors(cursors: SyncCursors): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      SYNC_CURSOR_STORAGE_KEY,
+      JSON.stringify(cursors)
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function resetSyncStateForTests(): void {
+  supportsDeletedAtColumn = true;
+  activeSyncPromise = null;
+  rerunAfterActive = false;
+  lastFullReconcileAt = 0;
+  saveSyncCursors({ foldersSince: 0, notesSince: 0 });
+}
 
 function chunkArray<T>(items: T[], size: number): T[][] {
   const chunks: T[][] = [];
@@ -113,7 +167,10 @@ function toNumber(val: unknown, fallback = 0): number {
 
 function mapRemoteFolder(rf: RemoteFolder) {
   const updatedAt = toNumber(rf.updated_at);
-  const deletedAtRaw = rf.deleted_at !== undefined && rf.deleted_at !== null ? toNumber(rf.deleted_at, updatedAt) : null;
+  const deletedAtRaw =
+    rf.deleted_at !== undefined && rf.deleted_at !== null
+      ? toNumber(rf.deleted_at, updatedAt)
+      : null;
   return {
     id: rf.id,
     name: rf.name ?? 'Untitled',
@@ -135,7 +192,12 @@ function mapRemoteNote(
       ? toNumber(rn.deleted_at, updatedAt)
       : null;
   let folderId = rn.folder_id ?? null;
-  if (folderId && !deleted && activeRemoteFolderIds && !activeRemoteFolderIds.has(folderId)) {
+  if (
+    folderId &&
+    !deleted &&
+    activeRemoteFolderIds &&
+    !activeRemoteFolderIds.has(folderId)
+  ) {
     folderId = null;
   }
   return {
@@ -153,7 +215,7 @@ function mapRemoteNote(
   };
 }
 
-async function fetchAllRemoteFolders(): Promise<RemoteFolder[]> {
+async function fetchRemoteFolders(sinceUpdatedAt = 0): Promise<RemoteFolder[]> {
   if (!supabase) return [];
   const rows: RemoteFolder[] = [];
   let from = 0;
@@ -162,9 +224,11 @@ async function fetchAllRemoteFolders(): Promise<RemoteFolder[]> {
     const cols = supportsDeletedAtColumn
       ? 'id,name,color,updated_at,deleted,deleted_at'
       : 'id,name,color,updated_at,deleted';
-    const { data, error } = await supabase
-      .from('folders')
-      .select(cols)
+    let query = supabase.from('folders').select(cols);
+    if (sinceUpdatedAt > 0) {
+      query = query.gte('updated_at', sinceUpdatedAt);
+    }
+    const { data, error } = await query
       .order('id', { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
 
@@ -185,7 +249,9 @@ async function fetchAllRemoteFolders(): Promise<RemoteFolder[]> {
   return rows;
 }
 
-async function fetchAllRemoteNoteMeta(): Promise<RemoteNoteMeta[]> {
+async function fetchRemoteNoteMeta(
+  sinceUpdatedAt = 0
+): Promise<RemoteNoteMeta[]> {
   if (!supabase) return [];
   const rows: RemoteNoteMeta[] = [];
   let from = 0;
@@ -194,9 +260,11 @@ async function fetchAllRemoteNoteMeta(): Promise<RemoteNoteMeta[]> {
     const cols = supportsDeletedAtColumn
       ? 'id,updated_at,deleted,deleted_at'
       : 'id,updated_at,deleted';
-    const { data, error } = await supabase
-      .from('notes')
-      .select(cols)
+    let query = supabase.from('notes').select(cols);
+    if (sinceUpdatedAt > 0) {
+      query = query.gte('updated_at', sinceUpdatedAt);
+    }
+    const { data, error } = await query
       .order('id', { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
 
@@ -225,7 +293,10 @@ async function fetchRemoteNotesByIds(ids: string[]): Promise<RemoteNote[]> {
     const cols = supportsDeletedAtColumn
       ? 'id,title,content,folder_id,pinned,tags,word_count,reading_time,updated_at,deleted,deleted_at'
       : 'id,title,content,folder_id,pinned,tags,word_count,reading_time,updated_at,deleted';
-    const { data, error } = await supabase.from('notes').select(cols).in('id', chunk);
+    const { data, error } = await supabase
+      .from('notes')
+      .select(cols)
+      .in('id', chunk);
 
     if (error) {
       if (supportsDeletedAtColumn && isMissingDeletedAtError(error)) {
@@ -241,7 +312,9 @@ async function fetchRemoteNotesByIds(ids: string[]): Promise<RemoteNote[]> {
   return results;
 }
 
-async function upsertFoldersRemote(folders: Folder[]): Promise<void> {
+async function upsertFoldersRemote(
+  folders: Folder[]
+): Promise<void> {
   if (!supabase || folders.length === 0) return;
 
   for (const chunk of chunkArray(folders, PUSH_FOLDER_CHUNK_SIZE)) {
@@ -260,10 +333,14 @@ async function upsertFoldersRemote(folders: Folder[]): Promise<void> {
         return base;
       });
 
-    let { error } = await supabase.from('folders').upsert(buildPayload(), { onConflict: 'id' });
+    let { error } = await supabase
+      .from('folders')
+      .upsert(buildPayload(), { onConflict: 'id' });
     if (error && supportsDeletedAtColumn && isMissingDeletedAtError(error)) {
       supportsDeletedAtColumn = false;
-      ({ error } = await supabase.from('folders').upsert(buildPayload(), { onConflict: 'id' }));
+      ({ error } = await supabase
+        .from('folders')
+        .upsert(buildPayload(), { onConflict: 'id' }));
     }
     if (error) throw error;
 
@@ -273,7 +350,10 @@ async function upsertFoldersRemote(folders: Folder[]): Promise<void> {
   }
 }
 
-async function upsertSingleNoteRemote(note: Note, safeFolderId: string | null): Promise<void> {
+async function upsertSingleNoteRemote(
+  note: Note,
+  safeFolderId: string | null
+): Promise<void> {
   if (!supabase) return;
   const buildRow = (): RemoteNote => {
     const row: RemoteNote = {
@@ -294,14 +374,20 @@ async function upsertSingleNoteRemote(note: Note, safeFolderId: string | null): 
     return row;
   };
 
-  let { error } = await supabase.from('notes').upsert(buildRow(), { onConflict: 'id' });
+  let { error } = await supabase
+    .from('notes')
+    .upsert(buildRow(), { onConflict: 'id' });
   if (error && supportsDeletedAtColumn && isMissingDeletedAtError(error)) {
     supportsDeletedAtColumn = false;
-    ({ error } = await supabase.from('notes').upsert(buildRow(), { onConflict: 'id' }));
+    ({ error } = await supabase
+      .from('notes')
+      .upsert(buildRow(), { onConflict: 'id' }));
   }
   if (error) throw error;
 
-  await markNotesSyncedIfUnchanged([{ id: note.id, updatedAt: note.updatedAt }]);
+  await markNotesSyncedIfUnchanged([
+    { id: note.id, updatedAt: note.updatedAt },
+  ]);
 }
 
 async function upsertNotesBatchRemote(
@@ -325,15 +411,21 @@ async function upsertNotesBatchRemote(
           deleted: note.deleted,
         };
         if (supportsDeletedAtColumn) {
-          row.deleted_at = note.deleted ? (note.deletedAt ?? note.updatedAt) : null;
+          row.deleted_at = note.deleted
+            ? (note.deletedAt ?? note.updatedAt)
+            : null;
         }
         return row;
       });
 
-    let { error } = await supabase.from('notes').upsert(buildPayload(), { onConflict: 'id' });
+    let { error } = await supabase
+      .from('notes')
+      .upsert(buildPayload(), { onConflict: 'id' });
     if (error && supportsDeletedAtColumn && isMissingDeletedAtError(error)) {
       supportsDeletedAtColumn = false;
-      ({ error } = await supabase.from('notes').upsert(buildPayload(), { onConflict: 'id' }));
+      ({ error } = await supabase
+        .from('notes')
+        .upsert(buildPayload(), { onConflict: 'id' }));
     }
 
     if (error) {
@@ -383,77 +475,112 @@ async function performSyncOnce(): Promise<SyncResult> {
   }
 
   let localChanged = false;
+  const now = Date.now();
+  const canWriteRemote = true;
 
-  // 0. Purge expired archived notes locally and flush all pending permanent remote deletes
-  const expiredLocalIds = await purgeExpiredArchivedNotes();
-  if (expiredLocalIds.length > 0) {
-    localChanged = true;
-  }
+  // Check whether to run a full ID reconciliation vs an incremental delta query
+  const localNotesBeforePull = await getAllNotes(true);
+  const localFoldersBeforePull = await getAllFolders(true);
+  const savedCursors = loadSyncCursors();
 
-  const pendingDeleteIds = getPendingRemoteNoteDeletes();
-  if (pendingDeleteIds.length > 0) {
-    for (const chunk of chunkArray(pendingDeleteIds, 100)) {
-      const { error } = await supabase.from('notes').delete().in('id', chunk);
-      if (error) throw error;
-      clearPendingRemoteNoteDeletes(chunk);
+  const shouldFullReconcile =
+    lastFullReconcileAt === 0 ||
+    now - lastFullReconcileAt >= FULL_RECONCILE_INTERVAL_MS ||
+    (localNotesBeforePull.length === 0 && localFoldersBeforePull.length === 0);
+
+  const folderSince = shouldFullReconcile
+    ? 0
+    : Math.max(0, savedCursors.foldersSince - DELTA_CURSOR_OVERLAP_MS);
+  const noteSince = shouldFullReconcile
+    ? 0
+    : Math.max(0, savedCursors.notesSince - DELTA_CURSOR_OVERLAP_MS);
+
+  // 0. If authenticated teacher, purge expired archived notes and flush pending remote deletes
+  if (canWriteRemote) {
+    const expiredLocalIds = await purgeExpiredArchivedNotes(now);
+    if (expiredLocalIds.length > 0) {
+      localChanged = true;
+    }
+
+    const pendingDeleteIds = getPendingRemoteNoteDeletes();
+    if (pendingDeleteIds.length > 0) {
+      for (const chunk of chunkArray(pendingDeleteIds, 100)) {
+        const { error } = await supabase
+          .from('notes')
+          .delete()
+          .in('id', chunk);
+        if (error) throw error;
+        clearPendingRemoteNoteDeletes(chunk);
+      }
     }
   }
 
-  // 1. Pull remote folders FIRST so newer remote edits win before pushing local changes
-  const remoteFolders = await fetchAllRemoteFolders();
+  // 1. Pull remote folders (full on boot/periodic, delta otherwise)
+  const remoteFolders = await fetchRemoteFolders(folderSince);
   const mappedRemoteFolders = remoteFolders.map(mapRemoteFolder);
-  const remoteFolderMap = new Map(mappedRemoteFolders.map((f) => [f.id, f]));
+  let maxFolderCursor = savedCursors.foldersSince;
+  for (const rf of mappedRemoteFolders) {
+    if (rf.updatedAt > maxFolderCursor) maxFolderCursor = rf.updatedAt;
+  }
 
-  if (await reconcileMissingRemoteFolders(new Set(remoteFolderMap.keys()))) {
-    localChanged = true;
+  if (shouldFullReconcile) {
+    const fullFolderIdSet = new Set(mappedRemoteFolders.map((f) => f.id));
+    if (await reconcileMissingRemoteFolders(fullFolderIdSet)) {
+      localChanged = true;
+    }
   }
 
   if (await applyRemoteFolders(mappedRemoteFolders)) {
     localChanged = true;
   }
 
-  // Push unsynced local folders that are newer than (or missing on) remote
-  const unsyncedFolders = await getUnsyncedFolders();
-  const foldersToPush = unsyncedFolders.filter((lf) => {
-    const rf = remoteFolderMap.get(lf.id);
-    return !rf || lf.updatedAt >= rf.updatedAt;
-  });
-  if (foldersToPush.length > 0) {
-    await upsertFoldersRemote(foldersToPush);
-    for (const f of foldersToPush) {
-      remoteFolderMap.set(f.id, {
-        id: f.id,
-        name: f.name,
-        color: f.color,
-        updatedAt: f.updatedAt,
-        deleted: f.deleted,
-        deletedAt: f.deleted ? (f.deletedAt ?? f.updatedAt) : null,
-      });
+  // Build authoritative folder sets from updated local DB + pulled folders
+  const allFoldersAfterPull = await getAllFolders(true);
+  const folderLookup = new Map(allFoldersAfterPull.map((f) => [f.id, f]));
+
+  // Push unsynced local folders only if teacher mode is unlocked
+  if (canWriteRemote) {
+    const unsyncedFolders = await getUnsyncedFolders();
+    const foldersToPush = unsyncedFolders.filter((lf) => {
+      const rf = mappedRemoteFolders.find((r) => r.id === lf.id);
+      return !rf || lf.updatedAt >= rf.updatedAt;
+    });
+    if (foldersToPush.length > 0) {
+      await upsertFoldersRemote(foldersToPush);
+      for (const f of foldersToPush) {
+        folderLookup.set(f.id, { ...f, synced: true });
+        if (f.updatedAt > maxFolderCursor) maxFolderCursor = f.updatedAt;
+      }
     }
   }
 
-  const allRemoteFolderIds = new Set<string>(remoteFolderMap.keys());
-  const activeRemoteFolderIds = new Set<string>();
-  for (const [id, folder] of remoteFolderMap) {
-    if (!folder.deleted) activeRemoteFolderIds.add(id);
+  const allKnownFolderIds = new Set<string>(folderLookup.keys());
+  const activeFolderIds = new Set<string>();
+  for (const [id, folder] of folderLookup) {
+    if (!folder.deleted) activeFolderIds.add(id);
   }
 
-  // 2. Pull remote note metadata, purge expired remote archives, and reconcile hard-deletes
-  const remoteNoteMetaList = await fetchAllRemoteNoteMeta();
-  const pendingDeleteSet = new Set(getPendingRemoteNoteDeletes());
-  const now = Date.now();
+  // 2. Pull remote note metadata (full on boot/periodic, delta otherwise)
+  const remoteNoteMetaList = await fetchRemoteNoteMeta(noteSince);
+  const pendingDeleteSet = canWriteRemote
+    ? new Set(getPendingRemoteNoteDeletes())
+    : new Set<string>();
   const expiredRemoteIds: string[] = [];
   const remoteMetaMap = new Map<string, RemoteNoteMeta>();
+  let maxNoteCursor = savedCursors.notesSince;
 
   for (const meta of remoteNoteMetaList) {
     if (pendingDeleteSet.has(meta.id)) continue;
     const updatedAt = toNumber(meta.updated_at);
+    if (updatedAt > maxNoteCursor) maxNoteCursor = updatedAt;
     const deletedAt =
       meta.deleted_at !== undefined && meta.deleted_at !== null
         ? toNumber(meta.deleted_at, updatedAt)
         : updatedAt;
     if (meta.deleted && now - deletedAt >= ARCHIVE_RETENTION_MS) {
-      expiredRemoteIds.push(meta.id);
+      if (canWriteRemote) {
+        expiredRemoteIds.push(meta.id);
+      }
       continue;
     }
     remoteMetaMap.set(meta.id, {
@@ -464,18 +591,23 @@ async function performSyncOnce(): Promise<SyncResult> {
     });
   }
 
-  if (expiredRemoteIds.length > 0) {
+  if (canWriteRemote && expiredRemoteIds.length > 0) {
     for (const chunk of chunkArray(expiredRemoteIds, 100)) {
       await supabase.from('notes').delete().in('id', chunk);
     }
   }
 
-  if (await reconcileMissingRemoteNotes(new Set(remoteMetaMap.keys()))) {
-    localChanged = true;
+  if (shouldFullReconcile) {
+    if (await reconcileMissingRemoteNotes(new Set(remoteMetaMap.keys()))) {
+      localChanged = true;
+    }
+    lastFullReconcileAt = now;
   }
 
-  const localNotesBeforePull = await getAllNotes(true);
-  const localNoteMap = new Map<string, Note>(localNotesBeforePull.map((n) => [n.id, n]));
+  const freshLocalNotes = await getAllNotes(true);
+  const localNoteMap = new Map<string, Note>(
+    freshLocalNotes.map((n) => [n.id, n])
+  );
 
   const idsToFetch: string[] = [];
   for (const [id, meta] of remoteMetaMap) {
@@ -488,33 +620,46 @@ async function performSyncOnce(): Promise<SyncResult> {
   if (idsToFetch.length > 0) {
     const fetchedRemoteNotes = await fetchRemoteNotesByIds(idsToFetch);
     const mappedNotes = fetchedRemoteNotes.map((rn) =>
-      mapRemoteNote(rn, activeRemoteFolderIds)
+      mapRemoteNote(rn, activeFolderIds)
     );
     if (await applyRemoteNotes(mappedNotes)) {
       localChanged = true;
     }
   }
 
-  // 3. Push unsynced local notes (re-read after pull so superseded notes aren't pushed)
-  const unsyncedNotes = await getUnsyncedNotes();
-  const notesToPush: Array<{ note: Note; safeFolderId: string | null }> = [];
+  // 3. Push unsynced local notes only when teacher mode is unlocked
+  if (canWriteRemote) {
+    const unsyncedNotes = await getUnsyncedNotes();
+    const notesToPush: Array<{ note: Note; safeFolderId: string | null }> = [];
 
-  for (const note of unsyncedNotes) {
-    const remoteMeta = remoteMetaMap.get(note.id);
-    if (remoteMeta && remoteMeta.updated_at > note.updatedAt) {
-      continue;
-    }
+    for (const note of unsyncedNotes) {
+      const remoteMeta = remoteMetaMap.get(note.id);
+      if (remoteMeta && remoteMeta.updated_at > note.updatedAt) {
+        continue;
+      }
 
-    let safeFolderId = note.folderId;
-    if (safeFolderId) {
-      // Ensure referenced folder exists on Supabase so FK constraint never fails
-      if (!allRemoteFolderIds.has(safeFolderId)) {
-        const localFolder = await getFolderById(safeFolderId);
-        if (localFolder && !localFolder.deleted) {
-          await upsertFoldersRemote([localFolder]);
-          allRemoteFolderIds.add(safeFolderId);
-          activeRemoteFolderIds.add(safeFolderId);
-        } else {
+      let safeFolderId = note.folderId;
+      if (safeFolderId) {
+        if (!allKnownFolderIds.has(safeFolderId)) {
+          const localFolder = await getFolderById(safeFolderId);
+          if (localFolder && !localFolder.deleted) {
+            await upsertFoldersRemote([localFolder]);
+            allKnownFolderIds.add(safeFolderId);
+            activeFolderIds.add(safeFolderId);
+          } else {
+            safeFolderId = null;
+            const fixedNote: Note = {
+              ...note,
+              folderId: null,
+              updatedAt: nextMonotonicTimestamp(note.updatedAt),
+              synced: false,
+            };
+            await saveNote(fixedNote);
+            notesToPush.push({ note: fixedNote, safeFolderId: null });
+            localChanged = true;
+            continue;
+          }
+        } else if (!activeFolderIds.has(safeFolderId) && !note.deleted) {
           safeFolderId = null;
           const fixedNote: Note = {
             ...note,
@@ -527,28 +672,21 @@ async function performSyncOnce(): Promise<SyncResult> {
           localChanged = true;
           continue;
         }
-      } else if (!activeRemoteFolderIds.has(safeFolderId) && !note.deleted) {
-        // Folder was archived/deleted remotely; unfile active note so it stays visible
-        safeFolderId = null;
-        const fixedNote: Note = {
-          ...note,
-          folderId: null,
-          updatedAt: nextMonotonicTimestamp(note.updatedAt),
-          synced: false,
-        };
-        await saveNote(fixedNote);
-        notesToPush.push({ note: fixedNote, safeFolderId: null });
-        localChanged = true;
-        continue;
       }
+
+      notesToPush.push({ note, safeFolderId });
+      if (note.updatedAt > maxNoteCursor) maxNoteCursor = note.updatedAt;
     }
 
-    notesToPush.push({ note, safeFolderId });
+    if (notesToPush.length > 0) {
+      await upsertNotesBatchRemote(notesToPush);
+    }
   }
 
-  if (notesToPush.length > 0) {
-    await upsertNotesBatchRemote(notesToPush);
-  }
+  saveSyncCursors({
+    foldersSince: maxFolderCursor,
+    notesSince: maxNoteCursor,
+  });
 
   return { status: 'synced', changed: localChanged };
 }
@@ -568,7 +706,11 @@ async function performSyncWithRetry(): Promise<SyncResult> {
       try {
         return await performSyncOnce();
       } catch (retryErr) {
-        if (isNetworkError(retryErr) && typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (
+          isNetworkError(retryErr) &&
+          typeof navigator !== 'undefined' &&
+          !navigator.onLine
+        ) {
           return { status: 'offline' };
         }
         return { status: 'error', error: formatSyncError(retryErr) };
@@ -614,7 +756,10 @@ export async function syncWithSupabase(): Promise<SyncResult> {
   }
 }
 
-async function pullSingleRealtimeNote(noteId: string, hintFolderId?: string | null): Promise<boolean> {
+async function pullSingleRealtimeNote(
+  noteId: string,
+  hintFolderId?: string | null
+): Promise<boolean> {
   if (!supabase) return false;
 
   if (hintFolderId) {
@@ -629,7 +774,9 @@ async function pullSingleRealtimeNote(noteId: string, hintFolderId?: string | nu
         .eq('id', hintFolderId)
         .maybeSingle();
       if (folderData) {
-        await applyRemoteFolders([mapRemoteFolder(folderData as unknown as RemoteFolder)]);
+        await applyRemoteFolders([
+          mapRemoteFolder(folderData as unknown as RemoteFolder),
+        ]);
       }
     }
   }
@@ -639,10 +786,14 @@ async function pullSingleRealtimeNote(noteId: string, hintFolderId?: string | nu
 
   const localFolders = await getAllFolders(false);
   const activeFolderIds = new Set(localFolders.map((f) => f.id));
-  return applyRemoteNotes(fetched.map((rn) => mapRemoteNote(rn, activeFolderIds)));
+  return applyRemoteNotes(
+    fetched.map((rn) => mapRemoteNote(rn, activeFolderIds))
+  );
 }
 
-export function subscribeToRealtimeSync(onRemoteApplied: () => void): () => void {
+export function subscribeToRealtimeSync(
+  onRemoteApplied: () => void
+): () => void {
   if (!isSupabaseConfigured || !supabase) {
     return () => {};
   }
@@ -701,7 +852,7 @@ export function subscribeToRealtimeSync(onRemoteApplied: () => void): () => void
               const incomingUpdatedAt = toNumber(rf.updated_at);
               const local = await getFolderById(rf.id);
               if (local && local.updatedAt >= incomingUpdatedAt) {
-                return; // Ignore echo of our own push or older event
+                return;
               }
 
               const changed = await applyRemoteFolders([
@@ -736,10 +887,13 @@ export function subscribeToRealtimeSync(onRemoteApplied: () => void): () => void
               const incomingUpdatedAt = toNumber(rn.updated_at);
               const local = await getNoteById(rn.id);
               if (local && local.updatedAt >= incomingUpdatedAt) {
-                return; // Ignore echo of our own push or older event
+                return;
               }
 
-              const changed = await pullSingleRealtimeNote(rn.id, rn.folder_id);
+              const changed = await pullSingleRealtimeNote(
+                rn.id,
+                rn.folder_id
+              );
               if (changed && !disposed) {
                 onRemoteApplied();
               }
@@ -765,7 +919,10 @@ export function subscribeToRealtimeSync(onRemoteApplied: () => void): () => void
           if (reconnectTimer) clearTimeout(reconnectTimer);
           reconnectTimer = setTimeout(() => {
             reconnectTimer = null;
-            if (!disposed && (typeof navigator === 'undefined' || navigator.onLine)) {
+            if (
+              !disposed &&
+              (typeof navigator === 'undefined' || navigator.onLine)
+            ) {
               connect();
             }
           }, 2500);

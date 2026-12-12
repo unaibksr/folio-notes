@@ -833,3 +833,183 @@ html.dark .tiptap-editor .ProseMirror code {
 .ai-markdown--fullscreen td {
   padding: 0.45rem 0.7rem;
 }
+
+/* TipTap Task Checklists */
+.tiptap-editor .ProseMirror ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0.25rem;
+  margin: 0.6em 0;
+}
+
+.tiptap-editor .ProseMirror ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin: 0.3em 0;
+}
+
+.tiptap-editor .ProseMirror ul[data-type="taskList"] li > label {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  margin-top: 0.28rem;
+  user-select: none;
+}
+
+.tiptap-editor .ProseMirror ul[data-type="taskList"] li > label input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 0.28rem;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.tiptap-editor .ProseMirror ul[data-type="taskList"] li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tiptap-editor .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > div > p {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+/* Lowlight / Highlight.js Syntax Highlighting Tokens */
+.tiptap-editor .ProseMirror pre .hljs-comment,
+.tiptap-editor .ProseMirror pre .hljs-quote {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.tiptap-editor .ProseMirror pre .hljs-keyword,
+.tiptap-editor .ProseMirror pre .hljs-selector-tag,
+.tiptap-editor .ProseMirror pre .hljs-doctag {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.tiptap-editor .ProseMirror pre .hljs-string,
+.tiptap-editor .ProseMirror pre .hljs-regexp,
+.tiptap-editor .ProseMirror pre .hljs-addition {
+  color: #15803d;
+}
+
+.tiptap-editor .ProseMirror pre .hljs-number,
+.tiptap-editor .ProseMirror pre .hljs-literal,
+.tiptap-editor .ProseMirror pre .hljs-variable,
+.tiptap-editor .ProseMirror pre .hljs-template-variable {
+  color: #b45309;
+}
+
+.tiptap-editor .ProseMirror pre .hljs-title,
+.tiptap-editor .ProseMirror pre .hljs-section,
+.tiptap-editor .ProseMirror pre .hljs-function,
+.tiptap-editor .ProseMirror pre .hljs-built_in {
+  color: #1d4ed8;
+}
+
+.tiptap-editor .ProseMirror pre .hljs-type,
+.tiptap-editor .ProseMirror pre .hljs-class .hljs-title,
+.tiptap-editor .ProseMirror pre .hljs-attr {
+  color: #7e22ce;
+}
+
+html.dark .tiptap-editor .ProseMirror pre .hljs-keyword,
+html.dark .tiptap-editor .ProseMirror pre .hljs-selector-tag,
+html.dark .tiptap-editor .ProseMirror pre .hljs-doctag {
+  color: #fb7185;
+}
+
+html.dark .tiptap-editor .ProseMirror pre .hljs-string,
+html.dark .tiptap-editor .ProseMirror pre .hljs-regexp,
+html.dark .tiptap-editor .ProseMirror pre .hljs-addition {
+  color: #34d399;
+}
+
+html.dark .tiptap-editor .ProseMirror pre .hljs-number,
+html.dark .tiptap-editor .ProseMirror pre .hljs-literal,
+html.dark .tiptap-editor .ProseMirror pre .hljs-variable,
+html.dark .tiptap-editor .ProseMirror pre .hljs-template-variable {
+  color: #fbbf24;
+}
+
+html.dark .tiptap-editor .ProseMirror pre .hljs-title,
+html.dark .tiptap-editor .ProseMirror pre .hljs-section,
+html.dark .tiptap-editor .ProseMirror pre .hljs-function,
+html.dark .tiptap-editor .ProseMirror pre .hljs-built_in {
+  color: #60a5fa;
+}
+
+html.dark .tiptap-editor .ProseMirror pre .hljs-type,
+html.dark .tiptap-editor .ProseMirror pre .hljs-class .hljs-title,
+html.dark .tiptap-editor .ProseMirror pre .hljs-attr {
+  color: #c084fc;
+}
+
+/* Clean Print / Save-as-PDF Layout */
+@media print {
+  :root,
+  html,
+  html.dark,
+  body,
+  #root {
+    color-scheme: light !important;
+    background: #ffffff !important;
+    color: #161513 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .book-paper-bg,
+  main,
+  .print-editor-root,
+  .print-scroll-container {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .tiptap-editor {
+    max-width: 100% !important;
+  }
+
+  .tiptap-editor .ProseMirror {
+    min-height: 0 !important;
+    padding-bottom: 0 !important;
+    color: #1f1e1b !important;
+    font-size: 11.5pt !important;
+    line-height: 1.62 !important;
+  }
+
+  .tiptap-editor .ProseMirror h1,
+  .tiptap-editor .ProseMirror h2,
+  .tiptap-editor .ProseMirror h3,
+  .tiptap-editor .ProseMirror h4 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .tiptap-editor .ProseMirror pre,
+  .tiptap-editor .ProseMirror blockquote,
+  .tiptap-editor .ProseMirror table,
+  .tiptap-editor .ProseMirror img,
+  .tiptap-editor .ProseMirror .folio-math-block {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .folio-image-handle,
+  .folio-image-toolbar,
+  .folio-image-size-badge {
+    display: none !important;
+  }
+}

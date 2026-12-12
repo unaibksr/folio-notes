@@ -10,12 +10,16 @@ import TurndownService from 'turndown';
 
 const markdownSanitizeSchema = {
   ...defaultSchema,
+  tagNames: [...(defaultSchema.tagNames ?? []), 'input'],
   attributes: {
     ...defaultSchema.attributes,
-    // Allow remark-math's language-math / math-inline / math-display classes before rehype-katex runs
+    // Allow remark-math's language-math / math-inline / math-display classes and GFM task list checkboxes
     code: [...(defaultSchema.attributes?.code ?? []), 'className'],
     span: [...(defaultSchema.attributes?.span ?? []), 'className'],
     div: [...(defaultSchema.attributes?.div ?? []), 'className'],
+    ul: [...(defaultSchema.attributes?.ul ?? []), 'className', 'dataType'],
+    li: [...(defaultSchema.attributes?.li ?? []), 'className', 'dataType', 'dataChecked'],
+    input: ['type', 'checked', 'disabled'],
   },
 };
 
@@ -66,11 +70,34 @@ function rehypeSafeLinks() {
   };
 }
 
+export function sanitizeLinkUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (
+    trimmed.startsWith('#') ||
+    trimmed.startsWith('/') ||
+    /^https?:\/\//i.test(trimmed) ||
+    /^mailto:/i.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  // Reject explicit dangerous schemes (javascript:, data:, vbscript:, file:, etc.)
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/i.test(trimmed)) {
+    return null;
+  }
+  // Convenience: bare domain like "example.com/docs" -> "https://example.com/docs"
+  if (/^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+([/?#].*)?$/.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return null;
+}
+
 const aiMarkdownProcessor = unified()
   .use(remarkParse)
   .use(remarkGfm)
   .use(remarkMath)
   .use(remarkRehype)
+  .use(rehypeSanitize, markdownSanitizeSchema)
   .use(rehypeKatex)
   .use(rehypeSafeLinks)
   .use(rehypeStringify);
@@ -166,6 +193,26 @@ turndownService.addRule('mathBlock', {
   replacement(_, node) {
     const latex = (node as HTMLElement).getAttribute('data-latex') || '';
     return `\n\n$$\n${latex}\n$$\n\n`;
+  },
+});
+
+turndownService.addRule('taskListItem', {
+  filter(node) {
+    return (
+      node.nodeName === 'LI' &&
+      (node as HTMLElement).getAttribute('data-type') === 'taskItem'
+    );
+  },
+  replacement(content, node) {
+    const el = node as HTMLElement;
+    const isChecked =
+      el.getAttribute('data-checked') === 'true' ||
+      Boolean(el.querySelector('input[type="checkbox"]:checked'));
+    const text = content
+      .replace(/^\s*\[[ xX]\]\s*/, '')
+      .replace(/\n+/g, ' ')
+      .trim();
+    return `- [${isChecked ? 'x' : ' '}] ${text}\n`;
   },
 });
 
@@ -362,9 +409,16 @@ export function markdownToHtml(markdown: string): string {
   const normalized = normalizeLatexDelimiters(markdown, true);
   const file = markdownProcessor.processSync(normalized);
   return String(file)
-    .replace(/<(ul|ol)>\s+/g, '<$1>')
+    // Convert GFM task lists into TipTap TaskList / TaskItem structure
+    .replace(/<ul class="contains-task-list">/g, '<ul data-type="taskList">')
+    .replace(
+      /<li class="task-list-item">\s*(?:<p>)?\s*<input type="checkbox"( checked)? disabled>\s*/g,
+      (_, checked?: string) =>
+        `<li data-type="taskItem" data-checked="${checked ? 'true' : 'false'}"><p>`
+    )
+    .replace(/<(ul|ol)([^>]*)>\s+/g, '<$1$2>')
     .replace(/\s+<\/(ul|ol)>/g, '</$1>')
-    .replace(/<\/li>\s+<li>/g, '</li><li>');
+    .replace(/<\/li>\s+<li/g, '</li><li');
 }
 
 export function htmlToMarkdown(html: string): string {

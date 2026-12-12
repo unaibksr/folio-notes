@@ -19,6 +19,7 @@ import {
   Link as LinkIcon,
   List,
   ListOrdered,
+  ListTodo,
   Maximize2,
   Minimize2,
   MoreHorizontal,
@@ -100,7 +101,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
   const inTable = editor.isActive('table');
 
   return (
-    <div className="relative z-20 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/75 backdrop-blur-md">
+    <div className="relative z-20 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/75 backdrop-blur-md no-print">
       <div className="flex items-center gap-1 px-2 sm:px-3 py-1">
         <div className="flex-1 min-w-0 flex flex-nowrap md:flex-wrap items-center gap-0.5 overflow-x-auto no-scrollbar md:overflow-visible">
         {/* History */}
@@ -213,6 +214,14 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
           title="Ordered List"
         >
           <ListOrdered className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().toggleTaskList().run()}
+          className={`${btnBase} ${editor.isActive('taskList') ? btnActive : btnIdle}`}
+          title="Task Checklist"
+        >
+          <ListTodo className="w-4 h-4" />
         </button>
         <button
           type="button"
