@@ -68,14 +68,26 @@ export function subscribeCrossTabDbChanges(listener: () => void): () => void {
   };
 }
 
+export function normalizeSubject(subject: string | null | undefined): string | null {
+  if (typeof subject !== 'string') return null;
+  const trimmed = subject.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 export function enrichNoteDerivedText(note: Note): Note {
-  if (note.plainText !== undefined && note.snippet !== undefined) {
+  const normalizedSubject = normalizeSubject(note.subject);
+  if (
+    note.plainText !== undefined &&
+    note.snippet !== undefined &&
+    note.subject === normalizedSubject
+  ) {
     return note;
   }
   const plainText = note.plainText ?? stripHtml(note.content);
   const snippet = note.snippet ?? plainText.slice(0, 160);
   return {
     ...note,
+    subject: normalizedSubject,
     plainText,
     snippet,
   };
@@ -87,6 +99,7 @@ function withFreshDerivedText(note: Note): Note {
   const snippet = plainText.slice(0, 160);
   return {
     ...note,
+    subject: normalizeSubject(note.subject),
     plainText,
     snippet,
   };

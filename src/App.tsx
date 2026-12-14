@@ -57,10 +57,17 @@ import type {
   FolderFilter,
   MobileTab,
   Note,
+  SubjectFilter,
   SyncStatus,
   ThemeMode,
   WorkspaceScope,
 } from './types/note';
+import {
+  computeSubjectSummary,
+  filterNotesBySubject,
+  getKnownSubjects,
+  groupNotesBySubject,
+} from './utils/subjects';
 import {
   computeWordCountAndReadingTime,
   formatArchiveRemaining,
@@ -80,6 +87,8 @@ import { StartupFolderPrompt } from './components/Folders/StartupFolderPrompt';
 import { FolderGrid } from './components/Mobile/FolderGrid';
 import { BottomNav } from './components/Mobile/BottomNav';
 import { NoteCard } from './components/Notes/NoteCard';
+import { SubjectFilterBar } from './components/Notes/SubjectFilterBar';
+import { SubjectSelector } from './components/Notes/SubjectSelector';
 import {
   ConfirmDialog,
   type ConfirmDialogConfig,
@@ -180,6 +189,7 @@ export function App() {
     initialDeepLink.noteId
   );
   const [activeFilter, setActiveFilter] = useState<FolderFilter>('all');
+  const [activeSubject, setActiveSubject] = useState<SubjectFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -599,9 +609,9 @@ export function App() {
     ? (scopedFolder?.id ?? '__restricted_empty__')
     : activeFilter;
 
-  const filteredNotes = useMemo(() => {
-    const q = deferredSearchQuery.trim().toLowerCase();
-    const qWithoutHash = q.startsWith('#') ? q.slice(1) : q;
+  const allKnownSubjects = useMemo(() => getKnownSubjects(notes), [notes]);
+
+  const notesInCurrentFolder = useMemo(() => {
     const source =
       effectiveFilter === 'archive' ? visibleArchivedNotes : visibleNotes;
     return source.filter((n) => {
@@ -615,21 +625,64 @@ export function App() {
       ) {
         return false;
       }
-      if (!q) return true;
+      return true;
+    });
+  }, [visibleNotes, visibleArchivedNotes, effectiveFilter]);
+
+  const subjectSummary = useMemo(
+    () =>
+      effectiveFilter === 'archive'
+        ? { subjects: [], unassignedCount: 0, hasSubjects: false }
+        : computeSubjectSummary(notesInCurrentFolder),
+    [effectiveFilter, notesInCurrentFolder]
+  );
+
+  const resolvedActiveSubject: SubjectFilter = useMemo(() => {
+    if (effectiveFilter === 'archive' || activeSubject === 'all') return 'all';
+    if (activeSubject === 'none') {
+      return subjectSummary.unassignedCount > 0 ? 'none' : 'all';
+    }
+    return subjectSummary.subjects.some((s) => s.name === activeSubject)
+      ? activeSubject
+      : 'all';
+  }, [effectiveFilter, activeSubject, subjectSummary]);
+
+  const filteredNotes = useMemo(() => {
+    const q = deferredSearchQuery.trim().toLowerCase();
+    const qWithoutHash = q.startsWith('#') ? q.slice(1) : q;
+    const bySubject =
+      effectiveFilter === 'archive'
+        ? notesInCurrentFolder
+        : filterNotesBySubject(notesInCurrentFolder, resolvedActiveSubject);
+
+    if (!q) return bySubject;
+    return bySubject.filter((n) => {
       const titleMatch = n.title.toLowerCase().includes(q);
       const plain = (n.plainText ?? stripHtml(n.content)).toLowerCase();
       const contentMatch = plain.includes(q);
+      const subjectMatch =
+        Boolean(qWithoutHash) &&
+        Boolean(n.subject?.toLowerCase().includes(qWithoutHash));
       const tagMatch =
         Boolean(qWithoutHash) &&
         n.tags.some((t) => t.toLowerCase().includes(qWithoutHash));
-      return titleMatch || contentMatch || tagMatch;
+      return titleMatch || contentMatch || subjectMatch || tagMatch;
     });
   }, [
-    visibleNotes,
-    visibleArchivedNotes,
+    notesInCurrentFolder,
     effectiveFilter,
+    resolvedActiveSubject,
     deferredSearchQuery,
   ]);
+
+  const mobileSubjectGroups = useMemo(
+    () =>
+      groupNotesBySubject(
+        filteredNotes,
+        effectiveFilter !== 'archive' && resolvedActiveSubject === 'all'
+      ),
+    [filteredNotes, effectiveFilter, resolvedActiveSubject]
+  );
 
   const activeNote = useMemo(() => {
     const matched =
@@ -684,12 +737,18 @@ export function App() {
     [flushPendingSave, scheduleBackgroundSync]
   );
 
+  const handleChangeFilter = useCallback((filter: FolderFilter) => {
+    setActiveFilter(filter);
+    setActiveSubject('all');
+  }, []);
+
   const handleSelectScope = useCallback(
     async (scope: WorkspaceScope) => {
       await flushPendingSave();
       setWorkspaceScope(scope);
       setScopePromptOpen(false);
       setSearchQuery('');
+      setActiveSubject('all');
       setMobileEditorOpen(false);
       if (scope.kind === 'teacher') {
         setActiveFilter('all');
@@ -712,6 +771,13 @@ export function App() {
         ? effectiveFilter
         : null;
 
+    const subject: string | null =
+      effectiveFilter !== 'archive' &&
+      resolvedActiveSubject !== 'all' &&
+      resolvedActiveSubject !== 'none'
+        ? resolvedActiveSubject
+        : null;
+
     if (activeFilter === 'archive') {
       setActiveFilter('all');
     }
@@ -722,6 +788,7 @@ export function App() {
       plainText: '',
       snippet: '',
       folderId,
+      subject,
       pinned: false,
       tags: [],
       wordCount: 0,
@@ -738,6 +805,7 @@ export function App() {
     scheduleBackgroundSync(120);
   }, [
     effectiveFilter,
+    resolvedActiveSubject,
     activeFilter,
     flushPendingSave,
     reloadFromDb,
@@ -1097,10 +1165,13 @@ export function App() {
           <Sidebar
             notes={filteredNotes}
             totalNotesCount={visibleNotes.length}
+            folderNotesCount={notesInCurrentFolder.length}
             folders={visibleFolders}
             archivedCount={visibleArchivedNotes.length}
             activeNoteId={resolvedActiveNoteId}
             activeFilter={effectiveFilter}
+            activeSubject={resolvedActiveSubject}
+            subjectSummary={subjectSummary}
             searchQuery={searchQuery}
             syncStatus={syncStatus}
             syncError={syncError}
@@ -1111,7 +1182,8 @@ export function App() {
             onPermanentDeleteNote={handlePermanentDeleteNote}
             onEmptyArchive={handleEmptyArchive}
             onTogglePin={handleTogglePin}
-            onChangeFilter={setActiveFilter}
+            onChangeFilter={handleChangeFilter}
+            onChangeSubject={setActiveSubject}
             onSearchChange={setSearchQuery}
             onCollapse={() => setSidebarCollapsed(true)}
             onOpenCommandPalette={() => setIsPaletteOpen(true)}
@@ -1212,7 +1284,7 @@ export function App() {
                 archivedCount={visibleArchivedNotes.length}
                 activeFilter={effectiveFilter}
                 onSelectFilter={(filter) => {
-                  setActiveFilter(filter);
+                  handleChangeFilter(filter);
                   setMobileTab('notes');
                 }}
                 onCreateFolder={() => setFolderModal({ open: true })}
@@ -1273,6 +1345,15 @@ export function App() {
                     </div>
                   )}
 
+                {effectiveFilter !== 'archive' && subjectSummary.hasSubjects && (
+                  <SubjectFilterBar
+                    summary={subjectSummary}
+                    activeSubject={resolvedActiveSubject}
+                    totalCount={notesInCurrentFolder.length}
+                    onChangeSubject={setActiveSubject}
+                  />
+                )}
+
                 {filteredNotes.length === 0 ? (
                   <div className="py-16 px-6 text-center flex flex-col items-center">
                     <div className="w-12 h-12 rounded-2xl folio-card-elevated border border-[var(--border-color)] flex items-center justify-center mb-3 text-[var(--accent-strong)]">
@@ -1309,31 +1390,44 @@ export function App() {
                     )}
                   </div>
                 ) : (
-                  filteredNotes.map((note) => (
-                    <NoteCard
-                      key={note.id}
-                      note={note}
-                      folder={
-                        note.folderId
-                          ? folderMap.get(note.folderId)
-                          : undefined
-                      }
-                      isActive={note.id === resolvedActiveNoteId}
-                      isArchived={activeFilter === 'archive'}
-                      readOnly={!canEditNotes}
-                      searchQuery={searchQuery}
-                      onSelect={(id) => {
-                        void handleSelectNote(id);
-                        setMobileEditorOpen(true);
-                      }}
-                      onTogglePin={handleTogglePin}
-                      onRestore={(id) => void handleRestoreNote(id)}
-                      onDelete={
-                        activeFilter === 'archive'
-                          ? handlePermanentDeleteNote
-                          : handleDeleteNote
-                      }
-                    />
+                  mobileSubjectGroups.map((group) => (
+                    <div key={group.key} className="space-y-2">
+                      {group.label && (
+                        <div className="flex items-center justify-between px-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                          <span className="inline-flex items-center gap-1">
+                            <BookOpen className="w-3 h-3 text-[var(--accent-strong)]" />
+                            <span>{group.label}</span>
+                          </span>
+                          <span>{group.notes.length}</span>
+                        </div>
+                      )}
+                      {group.notes.map((note) => (
+                        <NoteCard
+                          key={note.id}
+                          note={note}
+                          folder={
+                            note.folderId
+                              ? folderMap.get(note.folderId)
+                              : undefined
+                          }
+                          isActive={note.id === resolvedActiveNoteId}
+                          isArchived={activeFilter === 'archive'}
+                          readOnly={!canEditNotes}
+                          searchQuery={searchQuery}
+                          onSelect={(id) => {
+                            void handleSelectNote(id);
+                            setMobileEditorOpen(true);
+                          }}
+                          onTogglePin={handleTogglePin}
+                          onRestore={(id) => void handleRestoreNote(id)}
+                          onDelete={
+                            activeFilter === 'archive'
+                              ? handlePermanentDeleteNote
+                              : handleDeleteNote
+                          }
+                        />
+                      ))}
+                    </div>
                   ))
                 )}
               </div>
@@ -1409,6 +1503,7 @@ export function App() {
                       <select
                         value={activeNote.folderId || ''}
                         disabled={activeNote.deleted}
+                        aria-label="Student Folder"
                         onChange={(e) =>
                           handleUpdateActiveNote({
                             folderId: e.target.value || null,
@@ -1434,6 +1529,18 @@ export function App() {
                       </select>
                     )}
                   </div>
+
+                  {/* Subject selector pill */}
+                  <SubjectSelector
+                    key={activeNote.id}
+                    value={activeNote.subject}
+                    subjects={allKnownSubjects}
+                    readOnly={!canEditNotes}
+                    disabled={activeNote.deleted}
+                    onChange={(subject) =>
+                      handleUpdateActiveNote({ subject })
+                    }
+                  />
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -1651,9 +1758,14 @@ export function App() {
                 noteId={activeNote.id}
                 noteTitle={activeNote.title}
                 noteTopic={
-                  activeNote.folderId
-                    ? folderMap.get(activeNote.folderId)?.name
-                    : undefined
+                  [
+                    activeNote.folderId
+                      ? folderMap.get(activeNote.folderId)?.name
+                      : null,
+                    activeNote.subject?.trim() || null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || undefined
                 }
                 noteContent={
                   activeNote.plainText ?? stripHtml(activeNote.content)

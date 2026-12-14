@@ -7,6 +7,7 @@ export interface Note {
   plainText?: string; // Cached stripped plain text for O(1) search & AI context
   snippet?: string; // Cached 160-char preview snippet for NoteCard & CommandPalette
   folderId: string | null;
+  subject?: string | null;
   pinned: boolean;
   tags: string[];
   wordCount: number;
@@ -41,6 +42,8 @@ export interface PersistedAiChat {
 }
 
 export type FolderFilter = 'all' | 'unfiled' | 'archive' | string;
+
+export type SubjectFilter = 'all' | 'none' | string;
 
 export type MobileTab = 'notes' | 'folders' | 'search';
 

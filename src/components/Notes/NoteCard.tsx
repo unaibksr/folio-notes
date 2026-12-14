@@ -1,5 +1,5 @@
 import React, { memo, useMemo, useRef, useState } from 'react';
-import { Pin, RotateCcw, Trash2 } from 'lucide-react';
+import { BookOpen, Pin, RotateCcw, Trash2 } from 'lucide-react';
 import type { Folder, Note } from '../../types/note';
 import { formatArchiveRemaining, formatRelativeTime, stripHtml } from '../../utils/text';
 import { HighlightText } from '../Common/HighlightText';
@@ -188,6 +188,14 @@ export const NoteCard: React.FC<NoteCardProps> = memo(({
                   style={{ backgroundColor: folder.color }}
                 />
                 <span className="truncate font-medium">{folder.name}</span>
+              </span>
+            )}
+            {note.subject && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--accent-soft)]/70 text-[var(--accent-strong)] truncate max-w-[105px]">
+                <BookOpen className="w-2.5 h-2.5 shrink-0" />
+                <span className="truncate font-medium">
+                  <HighlightText text={note.subject} query={searchQuery} />
+                </span>
               </span>
             )}
             {note.tags.slice(0, 2).map((tag) => (

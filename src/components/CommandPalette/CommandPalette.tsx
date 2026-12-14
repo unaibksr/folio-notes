@@ -198,6 +198,9 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
     for (const n of notes) {
       const title = n.title || 'Untitled Note';
       const plain = n.plainText ?? stripHtml(n.content);
+      const subjectMatch =
+        Boolean(qWithoutHash) &&
+        Boolean(n.subject?.toLowerCase().includes(qWithoutHash));
       const tagMatch =
         Boolean(qWithoutHash) &&
         n.tags.some((t) => t.toLowerCase().includes(qWithoutHash));
@@ -205,8 +208,10 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
         !q ||
         title.toLowerCase().includes(q) ||
         plain.toLowerCase().includes(q) ||
+        subjectMatch ||
         tagMatch
       ) {
+        const subjectPrefix = n.subject ? `${n.subject} · ` : '';
         const tagPrefix =
           n.tags.length > 0
             ? `${n.tags.slice(0, 3).map((t) => `#${t}`).join(' ')} · `
@@ -216,7 +221,7 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
           id: `note-${n.id}`,
           group: 'Notes',
           label: title,
-          sublabel: `${tagPrefix}${preview}`,
+          sublabel: `${subjectPrefix}${tagPrefix}${preview}`,
           icon: <FileText className="w-4 h-4 text-[var(--text-muted)]" />,
           onSelect: () => {
             onSelectNote(n.id);

@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AlertCircle,
   Archive,
+  BookOpen,
   Check,
   Cloud,
   CloudOff,
@@ -17,16 +18,30 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { Folder, FolderFilter, Note, SyncStatus } from '../../types/note';
+import type {
+  Folder,
+  FolderFilter,
+  Note,
+  SubjectFilter,
+  SyncStatus,
+} from '../../types/note';
+import {
+  groupNotesBySubject,
+  type SubjectSummary,
+} from '../../utils/subjects';
 import { NoteCard } from '../Notes/NoteCard';
+import { SubjectFilterBar } from '../Notes/SubjectFilterBar';
 
 interface SidebarProps {
   notes: Note[];
   totalNotesCount: number;
+  folderNotesCount: number;
   folders: Folder[];
   archivedCount: number;
   activeNoteId: string | null;
   activeFilter: FolderFilter;
+  activeSubject: SubjectFilter;
+  subjectSummary: SubjectSummary;
   searchQuery: string;
   syncStatus: SyncStatus;
   syncError?: string | null;
@@ -38,6 +53,7 @@ interface SidebarProps {
   onEmptyArchive: () => void;
   onTogglePin: (id: string, e: React.MouseEvent) => void;
   onChangeFilter: (filter: FolderFilter) => void;
+  onChangeSubject: (subject: SubjectFilter) => void;
   onSearchChange: (q: string) => void;
   onCollapse: () => void;
   onOpenCommandPalette: () => void;
@@ -53,10 +69,13 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   notes,
   totalNotesCount,
+  folderNotesCount,
   folders,
   archivedCount,
   activeNoteId,
   activeFilter,
+  activeSubject,
+  subjectSummary,
   searchQuery,
   syncStatus,
   syncError,
@@ -68,6 +87,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onEmptyArchive,
   onTogglePin,
   onChangeFilter,
+  onChangeSubject,
   onSearchChange,
   onCollapse,
   onOpenCommandPalette,
@@ -83,6 +103,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isArchiveView = activeFilter === 'archive';
   const pinnedNotes = isArchiveView ? [] : notes.filter((n) => n.pinned);
   const unpinnedNotes = isArchiveView ? notes : notes.filter((n) => !n.pinned);
+  const unpinnedGroups = groupNotesBySubject(
+    unpinnedNotes,
+    !isArchiveView && activeSubject === 'all'
+  );
   const shortcutLabel =
     typeof navigator !== 'undefined' &&
     /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
@@ -362,6 +386,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
+      {/* Subject Filter Bar */}
+      {!isArchiveView && subjectSummary.hasSubjects && (
+        <div className="px-3 py-2 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/70">
+          <SubjectFilterBar
+            summary={subjectSummary}
+            activeSubject={activeSubject}
+            totalCount={folderNotesCount}
+            onChangeSubject={onChangeSubject}
+          />
+        </div>
+      )}
+
       {/* Note List */}
       <div className="flex-1 overflow-y-auto p-3 space-y-4">
         {isArchiveView && (
@@ -442,29 +478,43 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
 
             {unpinnedNotes.length > 0 && (
-              <div className="space-y-2">
-                {pinnedNotes.length > 0 && (
-                  <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Notes
+              <div className="space-y-3">
+                {unpinnedGroups.map((group) => (
+                  <div key={group.key} className="space-y-2">
+                    {group.label ? (
+                      <div className="flex items-center justify-between px-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        <span className="inline-flex items-center gap-1 min-w-0">
+                          <BookOpen className="w-3 h-3 text-[var(--accent-strong)] shrink-0" />
+                          <span className="truncate">{group.label}</span>
+                        </span>
+                        <span className="shrink-0">{group.notes.length}</span>
+                      </div>
+                    ) : (
+                      pinnedNotes.length > 0 && (
+                        <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                          Notes
+                        </div>
+                      )
+                    )}
+                    <div className="space-y-2">
+                      {group.notes.map((note) => (
+                        <NoteCard
+                          key={note.id}
+                          note={note}
+                          folder={note.folderId ? folderMap.get(note.folderId) : undefined}
+                          isActive={note.id === activeNoteId}
+                          isArchived={isArchiveView}
+                          readOnly={isRestrictedScope}
+                          searchQuery={searchQuery}
+                          onSelect={onSelectNote}
+                          onTogglePin={onTogglePin}
+                          onRestore={(id) => onRestoreNote(id)}
+                          onDelete={isArchiveView ? onPermanentDeleteNote : onDeleteNote}
+                        />
+                      ))}
+                    </div>
                   </div>
-                )}
-                <div className="space-y-2">
-                  {unpinnedNotes.map((note) => (
-                    <NoteCard
-                      key={note.id}
-                      note={note}
-                      folder={note.folderId ? folderMap.get(note.folderId) : undefined}
-                      isActive={note.id === activeNoteId}
-                      isArchived={isArchiveView}
-                      readOnly={isRestrictedScope}
-                      searchQuery={searchQuery}
-                      onSelect={onSelectNote}
-                      onTogglePin={onTogglePin}
-                      onRestore={(id) => onRestoreNote(id)}
-                      onDelete={isArchiveView ? onPermanentDeleteNote : onDeleteNote}
-                    />
-                  ))}
-                </div>
+                ))}
               </div>
             )}
           </>

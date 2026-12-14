@@ -20,6 +20,7 @@ create table if not exists public.notes (
   title text not null default '',
   content text not null default '',
   folder_id text references public.folders(id) on delete set null,
+  subject text,
   pinned boolean not null default false,
   tags text[] not null default '{}',
   word_count integer not null default 0,
@@ -31,6 +32,7 @@ create table if not exists public.notes (
 
 alter table public.folders add column if not exists deleted_at bigint;
 alter table public.notes add column if not exists deleted_at bigint;
+alter table public.notes add column if not exists subject text;
 alter table public.folders alter column user_id set default auth.uid();
 alter table public.notes alter column user_id set default auth.uid();
 
@@ -38,6 +40,7 @@ create index if not exists idx_folders_updated_at on public.folders(updated_at);
 create index if not exists idx_folders_user_id on public.folders(user_id);
 create index if not exists idx_notes_updated_at on public.notes(updated_at);
 create index if not exists idx_notes_folder_id on public.notes(folder_id);
+create index if not exists idx_notes_subject on public.notes(subject);
 create index if not exists idx_notes_user_id on public.notes(user_id);
 
 -- Row Level Security & Grants (anon + authenticated supported for keycode-based teacher mode)

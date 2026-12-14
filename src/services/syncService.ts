@@ -45,6 +45,7 @@ interface RemoteNote extends RemoteNoteMeta {
   title: string;
   content: string;
   folder_id: string | null;
+  subject?: string | null;
   pinned: boolean;
   tags: string[] | null;
   word_count: number;
@@ -68,6 +69,7 @@ const FULL_RECONCILE_INTERVAL_MS = 10 * 60 * 1000;
 const SYNC_CURSOR_STORAGE_KEY = 'folio-sync-delta-cursors';
 
 let supportsDeletedAtColumn = true;
+let supportsSubjectColumn = true;
 let activeSyncPromise: Promise<SyncResult> | null = null;
 let rerunAfterActive = false;
 let lastFullReconcileAt = 0;
@@ -114,6 +116,7 @@ function saveSyncCursors(cursors: SyncCursors): void {
 
 export function resetSyncStateForTests(): void {
   supportsDeletedAtColumn = true;
+  supportsSubjectColumn = true;
   activeSyncPromise = null;
   rerunAfterActive = false;
   lastFullReconcileAt = 0;
@@ -133,6 +136,13 @@ function isMissingDeletedAtError(err: unknown): boolean {
   const code = (err as { code?: string }).code;
   const msg = String((err as { message?: string }).message || '');
   return (code === '42703' || code === 'PGRST204') && msg.includes('deleted_at');
+}
+
+function isMissingSubjectError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as { code?: string }).code;
+  const msg = String((err as { message?: string }).message || '');
+  return (code === '42703' || code === 'PGRST204') && msg.includes('subject');
 }
 
 function isNetworkError(err: unknown): boolean {
@@ -205,6 +215,10 @@ function mapRemoteNote(
     title: rn.title ?? '',
     content: rn.content ?? '',
     folderId,
+    subject:
+      typeof rn.subject === 'string' && rn.subject.trim()
+        ? rn.subject.trim()
+        : null,
     pinned: Boolean(rn.pinned),
     tags: Array.isArray(rn.tags) ? rn.tags : [],
     wordCount: toNumber(rn.word_count, 0),
@@ -290,9 +304,20 @@ async function fetchRemoteNotesByIds(ids: string[]): Promise<RemoteNote[]> {
   const results: RemoteNote[] = [];
 
   for (const chunk of chunkArray(ids, FETCH_CHUNK_SIZE)) {
-    const cols = supportsDeletedAtColumn
-      ? 'id,title,content,folder_id,pinned,tags,word_count,reading_time,updated_at,deleted,deleted_at'
-      : 'id,title,content,folder_id,pinned,tags,word_count,reading_time,updated_at,deleted';
+    const cols = [
+      'id',
+      'title',
+      'content',
+      'folder_id',
+      ...(supportsSubjectColumn ? ['subject'] : []),
+      'pinned',
+      'tags',
+      'word_count',
+      'reading_time',
+      'updated_at',
+      'deleted',
+      ...(supportsDeletedAtColumn ? ['deleted_at'] : []),
+    ].join(',');
     const { data, error } = await supabase
       .from('notes')
       .select(cols)
@@ -301,6 +326,10 @@ async function fetchRemoteNotesByIds(ids: string[]): Promise<RemoteNote[]> {
     if (error) {
       if (supportsDeletedAtColumn && isMissingDeletedAtError(error)) {
         supportsDeletedAtColumn = false;
+        return fetchRemoteNotesByIds(ids);
+      }
+      if (supportsSubjectColumn && isMissingSubjectError(error)) {
+        supportsSubjectColumn = false;
         return fetchRemoteNotesByIds(ids);
       }
       throw error;
@@ -368,6 +397,9 @@ async function upsertSingleNoteRemote(
       updated_at: note.updatedAt,
       deleted: note.deleted,
     };
+    if (supportsSubjectColumn) {
+      row.subject = note.subject ?? null;
+    }
     if (supportsDeletedAtColumn) {
       row.deleted_at = note.deleted ? (note.deletedAt ?? note.updatedAt) : null;
     }
@@ -379,6 +411,12 @@ async function upsertSingleNoteRemote(
     .upsert(buildRow(), { onConflict: 'id' });
   if (error && supportsDeletedAtColumn && isMissingDeletedAtError(error)) {
     supportsDeletedAtColumn = false;
+    ({ error } = await supabase
+      .from('notes')
+      .upsert(buildRow(), { onConflict: 'id' }));
+  }
+  if (error && supportsSubjectColumn && isMissingSubjectError(error)) {
+    supportsSubjectColumn = false;
     ({ error } = await supabase
       .from('notes')
       .upsert(buildRow(), { onConflict: 'id' }));
@@ -410,6 +448,9 @@ async function upsertNotesBatchRemote(
           updated_at: note.updatedAt,
           deleted: note.deleted,
         };
+        if (supportsSubjectColumn) {
+          row.subject = note.subject ?? null;
+        }
         if (supportsDeletedAtColumn) {
           row.deleted_at = note.deleted
             ? (note.deletedAt ?? note.updatedAt)
@@ -423,6 +464,12 @@ async function upsertNotesBatchRemote(
       .upsert(buildPayload(), { onConflict: 'id' });
     if (error && supportsDeletedAtColumn && isMissingDeletedAtError(error)) {
       supportsDeletedAtColumn = false;
+      ({ error } = await supabase
+        .from('notes')
+        .upsert(buildPayload(), { onConflict: 'id' }));
+    }
+    if (error && supportsSubjectColumn && isMissingSubjectError(error)) {
+      supportsSubjectColumn = false;
       ({ error } = await supabase
         .from('notes')
         .upsert(buildPayload(), { onConflict: 'id' }));
