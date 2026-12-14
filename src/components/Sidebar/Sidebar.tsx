@@ -233,11 +233,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      {/* Folder Filter Bar */}
-      <div className="px-3 pb-2.5 border-b border-[var(--border-color)]">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-          {!isRestrictedScope && (
-            <>
+      {/* Folder Filter Bar (Teacher) / Subject Bar (Student) */}
+      {isRestrictedScope ? (
+        <div className="px-3 pb-2.5 border-b border-[var(--border-color)] space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+              {scopeLabel || 'Student'}
+            </span>
+            {onOpenScopePrompt && (
+              <button
+                type="button"
+                onClick={onOpenScopePrompt}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] shrink-0 transition-colors cursor-pointer"
+                title={scopeLabel ? `Current view: ${scopeLabel} (click to switch)` : 'Switch workspace'}
+              >
+                Switch
+              </button>
+            )}
+          </div>
+          {subjectSummary.hasSubjects && (
+            <SubjectFilterBar
+              summary={subjectSummary}
+              activeSubject={activeSubject}
+              totalCount={folderNotesCount}
+              onChangeSubject={onChangeSubject}
+            />
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="px-3 pb-2.5 border-b border-[var(--border-color)]">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               <button
                 type="button"
                 onClick={() => onChangeFilter('all')}
@@ -271,63 +297,52 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 Unfiled
               </button>
-            </>
-          )}
-          {folders.map((folder) => {
-            const isSel = isRestrictedScope || activeFilter === folder.id;
-            return (
-              <div
-                key={folder.id}
-                className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition-colors ${
-                  isRestrictedScope ? 'cursor-default' : 'cursor-pointer'
-                } ${
-                  isSel
-                    ? 'bg-[var(--accent)] text-white shadow-xs'
-                    : 'bg-[var(--bg-tertiary)]/75 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
-                }`}
-                onClick={isRestrictedScope ? undefined : () => onChangeFilter(folder.id)}
-              >
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: isSel ? '#ffffff' : folder.color }}
-                />
-                <span>{folder.name}</span>
-                {isRestrictedScope && totalNotesCount > 0 && (
-                  <span className="text-[10px] px-1 rounded-full bg-white/20 text-white">
-                    {totalNotesCount}
-                  </span>
-                )}
-                {!isRestrictedScope && isSel && (
-                  <span className="flex items-center gap-0.5 ml-0.5">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onEditFolder(folder);
-                      }}
-                      className="p-0.5 rounded hover:bg-black/15 cursor-pointer"
-                      title="Rename folder"
-                    >
-                      <Pencil className="w-2.5 h-2.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeleteFolder(folder.id);
-                      }}
-                      className="p-0.5 rounded hover:bg-black/15 cursor-pointer"
-                      title="Delete folder"
-                    >
-                      <Trash2 className="w-2.5 h-2.5" />
-                    </button>
-                  </span>
-                )}
-              </div>
-            );
-          })}
-          {!isRestrictedScope && (
-            <>
+              {folders.map((folder) => {
+                const isSel = activeFilter === folder.id;
+                return (
+                  <div
+                    key={folder.id}
+                    className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition-colors cursor-pointer ${
+                      isSel
+                        ? 'bg-[var(--accent)] text-white shadow-xs'
+                        : 'bg-[var(--bg-tertiary)]/75 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
+                    }`}
+                    onClick={() => onChangeFilter(folder.id)}
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: isSel ? '#ffffff' : folder.color }}
+                    />
+                    <span>{folder.name}</span>
+                    {isSel && (
+                      <span className="flex items-center gap-0.5 ml-0.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEditFolder(folder);
+                          }}
+                          className="p-0.5 rounded hover:bg-black/15 cursor-pointer"
+                          title="Rename folder"
+                        >
+                          <Pencil className="w-2.5 h-2.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteFolder(folder.id);
+                          }}
+                          className="p-0.5 rounded hover:bg-black/15 cursor-pointer"
+                          title="Delete folder"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
               <button
                 type="button"
                 onClick={onCreateFolder}
@@ -360,42 +375,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </span>
                 )}
               </button>
-            </>
-          )}
-          {onOpenScopePrompt && (
-            <button
-              type="button"
-              onClick={onOpenScopePrompt}
-              className={`ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold shrink-0 transition-colors cursor-pointer ${
-                !isRestrictedScope
-                  ? 'bg-[#FEF08A] hover:bg-[#FDE047] text-[#14532D] border border-[#16A34A]/45 shadow-xs'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]'
-              }`}
-              title={scopeLabel ? `Current view: ${scopeLabel} (click to switch)` : 'Switch folder view'}
-            >
-              {!isRestrictedScope ? (
-                <>
+              {onOpenScopePrompt && (
+                <button
+                  type="button"
+                  onClick={onOpenScopePrompt}
+                  className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold shrink-0 transition-colors cursor-pointer bg-[#FEF08A] hover:bg-[#FDE047] text-[#14532D] border border-[#16A34A]/45 shadow-xs"
+                  title={scopeLabel ? `Current view: ${scopeLabel} (click to switch)` : 'Switch folder view'}
+                >
                   <GraduationCap className="w-3 h-3 text-[#15803D]" />
                   <span>Sir Unaib</span>
-                </>
-              ) : (
-                'Switch'
+                </button>
               )}
-            </button>
-          )}
-        </div>
-      </div>
+            </div>
+          </div>
 
-      {/* Subject Filter Bar */}
-      {!isArchiveView && subjectSummary.hasSubjects && (
-        <div className="px-3 py-2 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/70">
-          <SubjectFilterBar
-            summary={subjectSummary}
-            activeSubject={activeSubject}
-            totalCount={folderNotesCount}
-            onChangeSubject={onChangeSubject}
-          />
-        </div>
+          {/* Subject Filter Bar */}
+          {!isArchiveView && subjectSummary.hasSubjects && (
+            <div className="px-3 py-2 border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/70">
+              <SubjectFilterBar
+                summary={subjectSummary}
+                activeSubject={activeSubject}
+                totalCount={folderNotesCount}
+                onChangeSubject={onChangeSubject}
+              />
+            </div>
+          )}
+        </>
       )}
 
       {/* Note List */}

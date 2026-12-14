@@ -1,13 +1,33 @@
 import React from 'react';
-import { Archive, Folder as FolderIcon, FolderPlus, GraduationCap, Inbox, Layers, Pencil, Trash2 } from 'lucide-react';
-import type { Folder, FolderFilter, Note } from '../../types/note';
+import {
+  Archive,
+  BookOpen,
+  Folder as FolderIcon,
+  FolderPlus,
+  GraduationCap,
+  Inbox,
+  Layers,
+  Pencil,
+  Trash2,
+} from 'lucide-react';
+import type {
+  Folder,
+  FolderFilter,
+  Note,
+  SubjectFilter,
+} from '../../types/note';
+import type { SubjectSummary } from '../../utils/subjects';
 
 interface FolderGridProps {
   folders: Folder[];
   notes: Note[];
   archivedCount: number;
   activeFilter: FolderFilter;
+  activeSubject?: SubjectFilter;
+  subjectSummary?: SubjectSummary;
+  scopeLabel?: string;
   onSelectFilter: (filter: FolderFilter) => void;
+  onSelectSubject?: (subject: SubjectFilter) => void;
   onCreateFolder: () => void;
   onEditFolder: (folder: Folder) => void;
   onDeleteFolder: (id: string) => void;
@@ -20,7 +40,11 @@ export const FolderGrid: React.FC<FolderGridProps> = ({
   notes,
   archivedCount,
   activeFilter,
+  activeSubject = 'all',
+  subjectSummary,
+  scopeLabel,
   onSelectFilter,
+  onSelectSubject,
   onCreateFolder,
   onEditFolder,
   onDeleteFolder,
@@ -40,12 +64,17 @@ export const FolderGrid: React.FC<FolderGridProps> = ({
   return (
     <div className="p-4 space-y-4">
       <div className="flex items-center justify-between">
-        <h2
-          className="text-lg font-bold text-[var(--text-primary)]"
-          style={{ fontFamily: 'var(--font-serif)' }}
-        >
-          Folders
-        </h2>
+        <div>
+          <h2
+            className="text-lg font-bold text-[var(--text-primary)]"
+            style={{ fontFamily: 'var(--font-serif)' }}
+          >
+            {isRestrictedScope ? 'Subjects' : 'Folders'}
+          </h2>
+          {isRestrictedScope && scopeLabel && (
+            <p className="text-xs text-[var(--text-muted)]">{scopeLabel}</p>
+          )}
+        </div>
         <div className="flex items-center gap-2">
           {onOpenScopePrompt && (
             <button
@@ -81,7 +110,63 @@ export const FolderGrid: React.FC<FolderGridProps> = ({
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        {!isRestrictedScope && (
+        {isRestrictedScope ? (
+          <>
+            <button
+              type="button"
+              onClick={() => onSelectSubject?.('all')}
+              className={cardClass(activeSubject === 'all')}
+            >
+              <div className="w-8 h-8 rounded-xl bg-[var(--accent-soft)] flex items-center justify-center mb-2.5">
+                <Layers className="w-4 h-4 text-[var(--accent-strong)]" />
+              </div>
+              <span className="font-semibold text-sm text-[var(--text-primary)]">
+                All Subjects
+              </span>
+              <span className="text-xs text-[var(--text-muted)] mt-0.5">
+                {allCount} {allCount === 1 ? 'note' : 'notes'}
+              </span>
+            </button>
+
+            {subjectSummary?.subjects.map((subj) => (
+              <button
+                key={subj.name}
+                type="button"
+                onClick={() => onSelectSubject?.(subj.name)}
+                className={cardClass(activeSubject === subj.name)}
+              >
+                <div className="w-8 h-8 rounded-xl bg-[var(--accent-soft)] flex items-center justify-center mb-2.5">
+                  <BookOpen className="w-4 h-4 text-[var(--accent-strong)]" />
+                </div>
+                <span className="font-semibold text-sm text-[var(--text-primary)] line-clamp-1">
+                  {subj.name}
+                </span>
+                <span className="text-xs text-[var(--text-muted)] mt-0.5">
+                  {subj.count} {subj.count === 1 ? 'note' : 'notes'}
+                </span>
+              </button>
+            ))}
+
+            {(subjectSummary?.unassignedCount ?? 0) > 0 && (
+              <button
+                type="button"
+                onClick={() => onSelectSubject?.('none')}
+                className={cardClass(activeSubject === 'none')}
+              >
+                <div className="w-8 h-8 rounded-xl bg-[var(--bg-tertiary)] flex items-center justify-center mb-2.5">
+                  <Inbox className="w-4 h-4 text-[var(--text-secondary)]" />
+                </div>
+                <span className="font-semibold text-sm text-[var(--text-primary)]">
+                  No Subject
+                </span>
+                <span className="text-xs text-[var(--text-muted)] mt-0.5">
+                  {subjectSummary?.unassignedCount}{' '}
+                  {subjectSummary?.unassignedCount === 1 ? 'note' : 'notes'}
+                </span>
+              </button>
+            )}
+          </>
+        ) : (
           <>
             <button
               type="button"
@@ -118,62 +203,60 @@ export const FolderGrid: React.FC<FolderGridProps> = ({
               <span className="font-semibold text-sm text-[var(--text-primary)]">Archive</span>
               <span className="text-xs text-[var(--text-muted)] mt-0.5">{archivedCount} notes</span>
             </button>
+
+            {folders.map((folder) => {
+              const count = notes.filter((n) => n.folderId === folder.id).length;
+              const isSelected = activeFilter === folder.id;
+              return (
+                <div
+                  key={folder.id}
+                  onClick={() => onSelectFilter(folder.id)}
+                  className={cardClass(isSelected)}
+                >
+                  <div className="flex items-center justify-between w-full mb-2.5">
+                    <div
+                      className="w-8 h-8 rounded-xl flex items-center justify-center"
+                      style={{ backgroundColor: `${folder.color}20` }}
+                    >
+                      <FolderIcon
+                        className="w-4 h-4"
+                        style={{ color: folder.color }}
+                      />
+                    </div>
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onEditFolder(folder);
+                        }}
+                        className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]"
+                        title="Rename folder"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteFolder(folder.id);
+                        }}
+                        className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10"
+                        title="Delete folder"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <span className="font-semibold text-sm text-[var(--text-primary)] line-clamp-1">
+                    {folder.name}
+                  </span>
+                  <span className="text-xs text-[var(--text-muted)] mt-0.5">{count} notes</span>
+                </div>
+              );
+            })}
           </>
         )}
-
-        {folders.map((folder) => {
-          const count = notes.filter((n) => n.folderId === folder.id).length;
-          const isSelected = activeFilter === folder.id;
-          return (
-            <div
-              key={folder.id}
-              onClick={() => onSelectFilter(folder.id)}
-              className={cardClass(isSelected)}
-            >
-              <div className="flex items-center justify-between w-full mb-2.5">
-                <div
-                  className="w-8 h-8 rounded-xl flex items-center justify-center"
-                  style={{ backgroundColor: `${folder.color}20` }}
-                >
-                  <FolderIcon
-                    className="w-4 h-4"
-                    style={{ color: folder.color }}
-                  />
-                </div>
-                {!isRestrictedScope && (
-                  <div className="flex items-center gap-0.5">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onEditFolder(folder);
-                      }}
-                      className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]"
-                      title="Rename folder"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeleteFolder(folder.id);
-                      }}
-                      className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10"
-                      title="Delete folder"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
-              </div>
-              <span className="font-semibold text-sm text-[var(--text-primary)] line-clamp-1">
-                {folder.name}
-              </span>
-              <span className="text-xs text-[var(--text-muted)] mt-0.5">{count} notes</span>
-            </div>
-          );
-        })}
       </div>
     </div>
   );

@@ -1283,8 +1283,15 @@ export function App() {
                 notes={visibleNotes}
                 archivedCount={visibleArchivedNotes.length}
                 activeFilter={effectiveFilter}
+                activeSubject={resolvedActiveSubject}
+                subjectSummary={subjectSummary}
+                scopeLabel={scopeLabel}
                 onSelectFilter={(filter) => {
                   handleChangeFilter(filter);
+                  setMobileTab('notes');
+                }}
+                onSelectSubject={(subject) => {
+                  setActiveSubject(subject);
                   setMobileTab('notes');
                 }}
                 onCreateFolder={() => setFolderModal({ open: true })}
@@ -1439,6 +1446,7 @@ export function App() {
             onChangeTab={setMobileTab}
             onNewNote={handleCreateNote}
             canCreate={canEditNotes}
+            isRestrictedScope={isRestrictedScope || !canEditNotes}
           />
         </div>
       )}
@@ -1886,7 +1894,12 @@ export function App() {
               setMobileEditorOpen(true);
             }}
             onSelectFolderFilter={(filter) => {
-              setActiveFilter(filter);
+              handleChangeFilter(filter);
+              setMobileEditorOpen(false);
+              setMobileTab('notes');
+            }}
+            onSelectSubjectFilter={(subject) => {
+              setActiveSubject(subject);
               setMobileEditorOpen(false);
               setMobileTab('notes');
             }}

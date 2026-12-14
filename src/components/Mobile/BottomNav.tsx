@@ -1,5 +1,5 @@
 import React from 'react';
-import { FileText, Folder, Plus, Search } from 'lucide-react';
+import { BookOpen, FileText, Folder, Plus, Search } from 'lucide-react';
 import type { MobileTab } from '../../types/note';
 
 interface BottomNavProps {
@@ -7,6 +7,7 @@ interface BottomNavProps {
   onChangeTab: (tab: MobileTab) => void;
   onNewNote: () => void;
   canCreate?: boolean;
+  isRestrictedScope?: boolean;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
@@ -14,6 +15,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   onChangeTab,
   onNewNote,
   canCreate = true,
+  isRestrictedScope = false,
 }) => {
   const itemClass = (tab: MobileTab) =>
     `flex flex-col items-center justify-center gap-0.5 flex-1 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
@@ -46,9 +48,13 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         className={itemClass('folders')}
       >
         <span className={pillClass('folders')}>
-          <Folder className="w-4.5 h-4.5" />
+          {isRestrictedScope ? (
+            <BookOpen className="w-4.5 h-4.5" />
+          ) : (
+            <Folder className="w-4.5 h-4.5" />
+          )}
         </span>
-        <span>Folders</span>
+        <span>{isRestrictedScope ? 'Subjects' : 'Folders'}</span>
       </button>
 
       {canCreate && (

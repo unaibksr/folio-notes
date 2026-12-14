@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
+  BookOpen,
   FileText,
   Folder as FolderIcon,
   FolderPlus,
@@ -11,7 +12,14 @@ import {
   Search,
   Sun,
 } from 'lucide-react';
-import type { Folder, FolderFilter, Note, ThemeMode } from '../../types/note';
+import type {
+  Folder,
+  FolderFilter,
+  Note,
+  SubjectFilter,
+  ThemeMode,
+} from '../../types/note';
+import { getKnownSubjects } from '../../utils/subjects';
 import { stripHtml } from '../../utils/text';
 
 interface CommandPaletteProps {
@@ -22,6 +30,7 @@ interface CommandPaletteProps {
   theme: ThemeMode;
   onSelectNote: (id: string) => void;
   onSelectFolderFilter: (filter: FolderFilter) => void;
+  onSelectSubjectFilter?: (subject: SubjectFilter) => void;
   onCreateNote: () => void;
   onCreateFolder: () => void;
   onSelectTheme: (theme: ThemeMode) => void;
@@ -31,7 +40,7 @@ interface CommandPaletteProps {
 
 interface PaletteItem {
   id: string;
-  group: 'Actions' | 'Folders' | 'Notes';
+  group: 'Actions' | 'Folders' | 'Subjects' | 'Notes';
   label: string;
   sublabel?: string;
   icon: React.ReactNode;
@@ -45,6 +54,7 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
   theme,
   onSelectNote,
   onSelectFolderFilter,
+  onSelectSubjectFilter,
   onCreateNote,
   onCreateFolder,
   onSelectTheme,
@@ -142,54 +152,73 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
       }
     }
 
-    const folderItems: PaletteItem[] = [
-      ...(!isRestrictedScope
-        ? [
-            {
-              id: 'folder-all',
-              group: 'Folders' as const,
-              label: 'Filter: All Notes',
-              icon: <Layers className="w-4 h-4 text-[var(--accent-strong)]" />,
-              onSelect: () => {
-                onSelectFolderFilter('all');
-                onClose();
-              },
+    const filterItems: PaletteItem[] = isRestrictedScope
+      ? [
+          {
+            id: 'subject-all',
+            group: 'Subjects',
+            label: 'Filter: All Subjects',
+            icon: <Layers className="w-4 h-4 text-[var(--accent-strong)]" />,
+            onSelect: () => {
+              onSelectSubjectFilter?.('all');
+              onClose();
             },
-            {
-              id: 'folder-unfiled',
-              group: 'Folders' as const,
-              label: 'Filter: Unfiled Notes',
-              icon: <FolderIcon className="w-4 h-4 text-[var(--text-muted)]" />,
-              onSelect: () => {
-                onSelectFolderFilter('unfiled');
-                onClose();
-              },
+          },
+          ...getKnownSubjects(notes).map((subj) => ({
+            id: `subject-${subj}`,
+            group: 'Subjects' as const,
+            label: `Subject: ${subj}`,
+            icon: <BookOpen className="w-4 h-4 text-[var(--accent-strong)]" />,
+            onSelect: () => {
+              onSelectSubjectFilter?.(subj);
+              onClose();
             },
-            {
-              id: 'folder-archive',
-              group: 'Folders' as const,
-              label: 'Filter: Archive (Deleted Notes)',
-              icon: <Archive className="w-4 h-4 text-[var(--text-muted)]" />,
-              onSelect: () => {
-                onSelectFolderFilter('archive');
-                onClose();
-              },
+          })),
+        ]
+      : [
+          {
+            id: 'folder-all',
+            group: 'Folders',
+            label: 'Filter: All Notes',
+            icon: <Layers className="w-4 h-4 text-[var(--accent-strong)]" />,
+            onSelect: () => {
+              onSelectFolderFilter('all');
+              onClose();
             },
-          ]
-        : []),
-      ...folders.map((f) => ({
-        id: `folder-${f.id}`,
-        group: 'Folders' as const,
-        label: `Folder: ${f.name}`,
-        icon: <FolderIcon className="w-4 h-4" style={{ color: f.color }} />,
-        onSelect: () => {
-          onSelectFolderFilter(f.id);
-          onClose();
-        },
-      })),
-    ];
+          },
+          {
+            id: 'folder-unfiled',
+            group: 'Folders',
+            label: 'Filter: Unfiled Notes',
+            icon: <FolderIcon className="w-4 h-4 text-[var(--text-muted)]" />,
+            onSelect: () => {
+              onSelectFolderFilter('unfiled');
+              onClose();
+            },
+          },
+          {
+            id: 'folder-archive',
+            group: 'Folders',
+            label: 'Filter: Archive (Deleted Notes)',
+            icon: <Archive className="w-4 h-4 text-[var(--text-muted)]" />,
+            onSelect: () => {
+              onSelectFolderFilter('archive');
+              onClose();
+            },
+          },
+          ...folders.map((f) => ({
+            id: `folder-${f.id}`,
+            group: 'Folders' as const,
+            label: `Folder: ${f.name}`,
+            icon: <FolderIcon className="w-4 h-4" style={{ color: f.color }} />,
+            onSelect: () => {
+              onSelectFolderFilter(f.id);
+              onClose();
+            },
+          })),
+        ];
 
-    for (const fi of folderItems) {
+    for (const fi of filterItems) {
       if (!q || fi.label.toLowerCase().includes(q)) {
         list.push(fi);
       }
@@ -242,6 +271,7 @@ const CommandPaletteInner: React.FC<Omit<CommandPaletteProps, 'isOpen'>> = ({
     onSelectTheme,
     onTriggerSync,
     onSelectFolderFilter,
+    onSelectSubjectFilter,
     onSelectNote,
     onClose,
     isRestrictedScope,
