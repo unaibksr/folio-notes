@@ -1461,8 +1461,8 @@ export function App() {
           <>
             {/* Top Note Header */}
             {!isFullscreen && (
-              <div className="px-4 sm:px-6 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 border-b border-[var(--border-color)] flex items-center justify-between gap-3 bg-[var(--bg-primary)]/85 backdrop-blur-md no-print">
-                <div className="flex items-center gap-2 min-w-0">
+              <div className="px-3 sm:px-6 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 border-b border-[var(--border-color)] flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-primary)]/85 backdrop-blur-md no-print">
+                <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 min-w-0 flex-1">
                   {sidebarCollapsed && (
                     <button
                       type="button"
@@ -1517,7 +1517,7 @@ export function App() {
                             folderId: e.target.value || null,
                           })
                         }
-                        className="bg-transparent text-xs font-medium text-[var(--text-secondary)] outline-none cursor-pointer disabled:cursor-default disabled:opacity-70 max-w-[150px] sm:max-w-xs truncate"
+                        className="bg-transparent text-xs font-medium text-[var(--text-secondary)] outline-none cursor-pointer disabled:cursor-default disabled:opacity-70 max-w-[120px] sm:max-w-xs truncate"
                       >
                         <option
                           value=""

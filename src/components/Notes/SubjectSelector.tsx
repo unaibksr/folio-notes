@@ -56,7 +56,7 @@ export const SubjectSelector: React.FC<SubjectSelectorProps> = ({
 
   if (isAdding) {
     return (
-      <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--accent)] bg-[var(--bg-elevated)] text-xs min-w-0">
+      <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--accent)] bg-[var(--bg-elevated)] text-xs min-w-0 max-w-full">
         <BookOpen className="w-3.5 h-3.5 text-[var(--accent-strong)] shrink-0" />
         <input
           ref={inputRef}
@@ -74,15 +74,15 @@ export const SubjectSelector: React.FC<SubjectSelectorProps> = ({
             }
           }}
           placeholder="Subject name…"
-          className="bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none w-28 sm:w-36"
+          className="bg-transparent text-sm md:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none min-w-[100px] w-28 sm:w-36"
         />
         <button
           type="button"
           onClick={commitNewSubject}
-          className="p-0.5 rounded text-emerald-600 dark:text-emerald-400 hover:bg-[var(--bg-tertiary)] cursor-pointer"
+          className="p-1 sm:p-0.5 rounded text-emerald-600 dark:text-emerald-400 hover:bg-[var(--bg-tertiary)] cursor-pointer shrink-0"
           title="Save subject"
         >
-          <Check className="w-3.5 h-3.5" />
+          <Check className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
         </button>
         <button
           type="button"
@@ -90,10 +90,10 @@ export const SubjectSelector: React.FC<SubjectSelectorProps> = ({
             setIsAdding(false);
             setDraft('');
           }}
-          className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] cursor-pointer"
+          className="p-1 sm:p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] cursor-pointer shrink-0"
           title="Cancel"
         >
-          <X className="w-3.5 h-3.5" />
+          <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
         </button>
       </div>
     );
@@ -127,7 +127,7 @@ export const SubjectSelector: React.FC<SubjectSelectorProps> = ({
           }
           onChange(next || null);
         }}
-        className="bg-transparent text-xs font-medium text-[var(--text-secondary)] outline-none cursor-pointer disabled:cursor-default disabled:opacity-70 max-w-[130px] sm:max-w-[180px] truncate"
+        className="bg-transparent text-xs font-medium text-[var(--text-secondary)] outline-none cursor-pointer disabled:cursor-default disabled:opacity-70 max-w-[115px] sm:max-w-[180px] truncate"
       >
         <option
           value=""
