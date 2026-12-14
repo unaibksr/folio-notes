@@ -425,3 +425,182 @@ export function htmlToMarkdown(html: string): string {
   if (!html) return '';
   return turndownService.turndown(html).trim();
 }
+
+export interface PlainParagraphNode {
+  from: number;
+  to: number;
+  text: string;
+}
+
+export interface MarkdownRenderChunk {
+  from: number;
+  to: number;
+  markdown: string;
+  html: string;
+}
+
+export function unwrapSingleParagraphHtml(html: string): string {
+  const trimmed = html.trim();
+  const match = trimmed.match(/^<p\b[^>]*>([\s\S]*)<\/p>$/i);
+  if (!match) return trimmed;
+  if (/<p\b/i.test(match[1])) return trimmed;
+  return match[1];
+}
+
+export function groupMarkdownParagraphs(
+  paragraphs: PlainParagraphNode[]
+): MarkdownRenderChunk[] {
+  const chunks: MarkdownRenderChunk[] = [];
+  let inFence: { char: string; len: number } | null = null;
+  let inDisplayMath: '$$' | '\\[' | null = null;
+
+  let current: {
+    from: number;
+    to: number;
+    lines: string[];
+    kind: 'fence' | 'math' | 'table' | 'list' | 'quote';
+  } | null = null;
+
+  const flush = () => {
+    if (!current) return;
+    const markdown = current.lines.join('\n');
+    const shouldConvert =
+      current.kind === 'table'
+        ? /^\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*$/m.test(markdown)
+        : looksLikeMarkdown(markdown);
+
+    if (shouldConvert) {
+      const html = markdownToHtml(markdown);
+      if (html) {
+        chunks.push({ from: current.from, to: current.to, markdown, html });
+      }
+    }
+    current = null;
+  };
+
+  for (const p of paragraphs) {
+    const lines = p.text.split('\n');
+
+    if (inFence) {
+      current!.lines.push(p.text);
+      current!.to = p.to;
+      for (const line of lines) {
+        const closeMatch = line.trim().match(/^(`{3,}|~{3,})\s*$/);
+        if (
+          closeMatch &&
+          closeMatch[1][0] === inFence.char &&
+          closeMatch[1].length >= inFence.len
+        ) {
+          inFence = null;
+          flush();
+          break;
+        }
+      }
+      continue;
+    }
+
+    if (inDisplayMath) {
+      current!.lines.push(p.text);
+      current!.to = p.to;
+      for (const line of lines) {
+        if (
+          (inDisplayMath === '$$' && /^\s*\$\$\s*$/.test(line)) ||
+          (inDisplayMath === '\\[' && /\\\]\s*$/.test(line))
+        ) {
+          inDisplayMath = null;
+          flush();
+          break;
+        }
+      }
+      continue;
+    }
+
+    // Check if this paragraph opens a multi-line fence that doesn't close within itself
+    const firstLineFence = lines[0]?.trim().match(/^(`{3,}|~{3,})/);
+    if (firstLineFence) {
+      const fenceChar = firstLineFence[1][0];
+      const fenceLen = firstLineFence[1].length;
+      let closedInside = false;
+      for (let i = 1; i < lines.length; i++) {
+        const closeMatch = lines[i].trim().match(/^(`{3,}|~{3,})\s*$/);
+        if (
+          closeMatch &&
+          closeMatch[1][0] === fenceChar &&
+          closeMatch[1].length >= fenceLen
+        ) {
+          closedInside = true;
+          break;
+        }
+      }
+      flush();
+      if (!closedInside) {
+        inFence = { char: fenceChar, len: fenceLen };
+        current = { from: p.from, to: p.to, lines: [p.text], kind: 'fence' };
+        continue;
+      }
+      const html = markdownToHtml(p.text);
+      if (html) {
+        chunks.push({ from: p.from, to: p.to, markdown: p.text, html });
+      }
+      continue;
+    }
+
+    // Check if this paragraph opens a multi-line $$ or \[ math block
+    if (/^\s*\$\$\s*$/.test(p.text)) {
+      flush();
+      inDisplayMath = '$$';
+      current = { from: p.from, to: p.to, lines: [p.text], kind: 'math' };
+      continue;
+    }
+    if (/^\s*\\\[\s*$/.test(p.text)) {
+      flush();
+      inDisplayMath = '\\[';
+      current = { from: p.from, to: p.to, lines: [p.text], kind: 'math' };
+      continue;
+    }
+
+    if (/^\s*\|.+\|\s*$/.test(p.text)) {
+      if (current?.kind === 'table') {
+        current.lines.push(p.text);
+        current.to = p.to;
+      } else {
+        flush();
+        current = { from: p.from, to: p.to, lines: [p.text], kind: 'table' };
+      }
+      continue;
+    }
+
+    if (/^\s*(?:[-*+]|\d+\.)\s+\S/.test(p.text)) {
+      if (current?.kind === 'list') {
+        current.lines.push(p.text);
+        current.to = p.to;
+      } else {
+        flush();
+        current = { from: p.from, to: p.to, lines: [p.text], kind: 'list' };
+      }
+      continue;
+    }
+
+    if (/^\s*>\s?/.test(p.text)) {
+      if (current?.kind === 'quote') {
+        current.lines.push(p.text);
+        current.to = p.to;
+      } else {
+        flush();
+        current = { from: p.from, to: p.to, lines: [p.text], kind: 'quote' };
+      }
+      continue;
+    }
+
+    flush();
+    if (looksLikeMarkdown(p.text)) {
+      const html = markdownToHtml(p.text);
+      if (html) {
+        chunks.push({ from: p.from, to: p.to, markdown: p.text, html });
+      }
+    }
+  }
+
+  flush();
+  return chunks;
+}

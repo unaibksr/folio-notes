@@ -30,6 +30,7 @@ import {
   Table as TableIcon,
   Underline as UnderlineIcon,
   Undo2,
+  Wand2,
 } from 'lucide-react';
 
 interface EditorToolbarProps {
@@ -37,6 +38,7 @@ interface EditorToolbarProps {
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
   onInsertImageFile: (file: File) => void;
+  onRenderMarkdown: () => boolean;
   onExportMarkdown: () => void;
   onCopyMarkdown: () => void;
   onOpenLinkDialog: () => void;
@@ -65,6 +67,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
   isFullscreen,
   onToggleFullscreen,
   onInsertImageFile,
+  onRenderMarkdown,
   onExportMarkdown,
   onCopyMarkdown,
   onOpenLinkDialog,
@@ -73,6 +76,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
   const [copiedMd, setCopiedMd] = useState(false);
+  const [renderedMd, setRenderedMd] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -96,6 +100,14 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
     onCopyMarkdown();
     setCopiedMd(true);
     setTimeout(() => setCopiedMd(false), 1800);
+  };
+
+  const handleRenderMd = () => {
+    const didRender = onRenderMarkdown();
+    if (didRender) {
+      setRenderedMd(true);
+      setTimeout(() => setRenderedMd(false), 1800);
+    }
   };
 
   const inTable = editor.isActive('table');
@@ -285,9 +297,26 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
           }}
         />
 
-        {/* Right side: More & Fullscreen */}
+        {/* Right side: Render, More & Fullscreen */}
         </div>
         <div className="shrink-0 flex items-center gap-0.5 pl-1 border-l border-[var(--border-color)] md:border-l-0">
+          <button
+            type="button"
+            onClick={handleRenderMd}
+            className={`${btnBase} px-2 gap-1 text-xs font-medium ${
+              renderedMd
+                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                : btnIdle
+            }`}
+            title="Render Markdown (selected text or unrendered blocks)"
+          >
+            {renderedMd ? (
+              <Check className="w-3.5 h-3.5" />
+            ) : (
+              <Wand2 className="w-3.5 h-3.5" />
+            )}
+            <span>{renderedMd ? 'Rendered' : 'Render'}</span>
+          </button>
           <div className="relative">
             <button
               type="button"
@@ -427,8 +456,23 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                     </button>
                   </div>
 
-                  {/* Export Markdown */}
+                  {/* Markdown */}
                   <div className="border-t border-[var(--border-color)] pt-2 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleRenderMd();
+                        setMoreOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md ${btnIdle}`}
+                    >
+                      {renderedMd ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <Wand2 className="w-3.5 h-3.5" />
+                      )}
+                      {renderedMd ? 'Rendered Markdown!' : 'Render Markdown'}
+                    </button>
                     <button
                       type="button"
                       onClick={handleCopyMd}

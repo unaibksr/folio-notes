@@ -34,6 +34,7 @@ import {
   Sparkles,
   Strikethrough,
   Underline as UnderlineIcon,
+  Wand2,
 } from 'lucide-react';
 import type { Note } from '../../types/note';
 import { SmartDecorations } from '../../editor/extensions/SmartDecorations';
@@ -47,11 +48,14 @@ import {
   aiMarkdownToHtml,
   cleanPastedHtml,
   cleanPastedText,
+  groupMarkdownParagraphs,
   hasRichHtmlFormatting,
   htmlToMarkdown,
   looksLikeMarkdown,
   markdownToHtml,
   sanitizeLinkUrl,
+  unwrapSingleParagraphHtml,
+  type PlainParagraphNode,
 } from '../../utils/markdown';
 import { EditorToolbar } from './EditorToolbar';
 import { MathLinkDialog, type DialogMode } from './MathLinkDialog';
@@ -122,6 +126,48 @@ function removeEmptyParagraphs(ed: Editor | null) {
     tr = tr.delete(r.from, r.to);
   }
   view.dispatch(tr);
+}
+
+function isPlainTextParagraph(node: {
+  type: { name: string };
+  forEach: (
+    cb: (child: {
+      isText: boolean;
+      type: { name: string };
+      marks: readonly unknown[];
+    }) => void
+  ) => void;
+}): boolean {
+  if (node.type.name !== 'paragraph') return false;
+  let plain = true;
+  node.forEach((child) => {
+    if (child.isText) {
+      if (child.marks.length > 0) plain = false;
+    } else if (child.type.name !== 'hardBreak') {
+      plain = false;
+    }
+  });
+  return plain;
+}
+
+function extractPlainParagraphText(node: {
+  forEach: (
+    cb: (child: {
+      isText: boolean;
+      text?: string;
+      type: { name: string };
+    }) => void
+  ) => void;
+}): string {
+  let text = '';
+  node.forEach((child) => {
+    if (child.isText && child.text) {
+      text += child.text;
+    } else if (child.type.name === 'hardBreak') {
+      text += '\n';
+    }
+  });
+  return text;
 }
 
 function computeSlashState(ed: Editor, editable: boolean): SlashMenuState | null {
@@ -601,6 +647,80 @@ export const RichTextEditor = forwardRef<
       navigator.clipboard?.writeText(md);
     };
 
+    const handleRenderMarkdown = useCallback((): boolean => {
+      if (!editor || readOnly) return false;
+      const { from, to, $from, $to } = editor.state.selection;
+
+      if (from !== to) {
+        const selectedText = editor.state.doc.textBetween(
+          from,
+          to,
+          '\n',
+          '\ufffc'
+        );
+        if (!selectedText.trim() || selectedText.includes('\ufffc')) {
+          return false;
+        }
+        let html = markdownToHtml(selectedText);
+        if (!html) return false;
+
+        if ($from.sameParent($to)) {
+          const parentStart = $from.start();
+          const parentEnd = $from.end();
+          if (from > parentStart || to < parentEnd) {
+            html = unwrapSingleParagraphHtml(html);
+          }
+        }
+
+        editor
+          .chain()
+          .focus()
+          .insertContentAt({ from, to }, html, {
+            parseOptions: { preserveWhitespace: false },
+          })
+          .run();
+        removeEmptyParagraphs(editor);
+        flushEditorUpdateNow(editor);
+        return true;
+      }
+
+      const runs: PlainParagraphNode[][] = [];
+      let currentRun: PlainParagraphNode[] = [];
+      editor.state.doc.forEach((node, offset) => {
+        if (isPlainTextParagraph(node)) {
+          currentRun.push({
+            from: offset,
+            to: offset + node.nodeSize,
+            text: extractPlainParagraphText(node),
+          });
+        } else if (currentRun.length > 0) {
+          runs.push(currentRun);
+          currentRun = [];
+        }
+      });
+      if (currentRun.length > 0) {
+        runs.push(currentRun);
+      }
+
+      const chunks = runs
+        .flatMap((run) => groupMarkdownParagraphs(run))
+        .sort((a, b) => b.from - a.from);
+
+      if (chunks.length === 0) return false;
+
+      for (const chunk of chunks) {
+        editor
+          .chain()
+          .insertContentAt({ from: chunk.from, to: chunk.to }, chunk.html, {
+            parseOptions: { preserveWhitespace: false },
+          })
+          .run();
+      }
+      removeEmptyParagraphs(editor);
+      flushEditorUpdateNow(editor);
+      return true;
+    }, [editor, readOnly, flushEditorUpdateNow]);
+
     const openLinkDialog = () => {
       if (!editor) return;
       setDialogMode({
@@ -705,6 +825,7 @@ export const RichTextEditor = forwardRef<
             isFullscreen={isFullscreen}
             onToggleFullscreen={onToggleFullscreen}
             onInsertImageFile={handleInsertImageFile}
+            onRenderMarkdown={handleRenderMarkdown}
             onExportMarkdown={handleExportMarkdown}
             onCopyMarkdown={handleCopyMarkdown}
             onOpenLinkDialog={openLinkDialog}
@@ -790,6 +911,31 @@ export const RichTextEditor = forwardRef<
             >
               <LinkIcon className="w-3.5 h-3.5" />
             </button>
+            {(() => {
+              const { from, to } = editor.state.selection;
+              const selText =
+                from !== to
+                  ? editor.state.doc.textBetween(from, to, '\n', '\ufffc')
+                  : '';
+              return (
+                Boolean(selText) &&
+                !selText.includes('\ufffc') &&
+                looksLikeMarkdown(selText)
+              );
+            })() && (
+              <>
+                <div className="w-px h-3.5 bg-[var(--border-color)] mx-0.5" />
+                <button
+                  type="button"
+                  onClick={() => handleRenderMarkdown()}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white transition-colors cursor-pointer shrink-0"
+                  title="Render selected Markdown"
+                >
+                  <Wand2 className="w-3 h-3" />
+                  <span>Render</span>
+                </button>
+              </>
+            )}
             {onAskAiSelection && (
               <>
                 <div className="w-px h-3.5 bg-[var(--border-color)] mx-0.5" />

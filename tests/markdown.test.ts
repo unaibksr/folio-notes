@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   aiMarkdownToHtml,
   cleanPastedText,
+  groupMarkdownParagraphs,
   htmlToMarkdown,
   looksLikeMarkdown,
   markdownToHtml,
   sanitizeLinkUrl,
+  unwrapSingleParagraphHtml,
 } from '../src/utils/markdown';
 
 describe('markdown & sanitization utilities', () => {
@@ -70,6 +72,51 @@ describe('markdown & sanitization utilities', () => {
     expect(looksLikeMarkdown('## Lecture Heading\n- Point 1')).toBe(true);
     expect(looksLikeMarkdown('Just a normal sentence without formatting.')).toBe(
       false
+    );
+  });
+
+  it('groups multi-paragraph markdown blocks (tables, lists, fences, math) while leaving plain prose untouched', () => {
+    const chunks = groupMarkdownParagraphs([
+      { from: 0, to: 20, text: 'Plain intro sentence.' },
+      { from: 20, to: 40, text: '## Section Title' },
+      { from: 40, to: 55, text: '- First item' },
+      { from: 55, to: 70, text: '- Second item' },
+      { from: 70, to: 90, text: '| Col A | Col B |' },
+      { from: 90, to: 110, text: '| --- | --- |' },
+      { from: 110, to: 130, text: '| 1 | 2 |' },
+      { from: 130, to: 140, text: '```ts' },
+      { from: 140, to: 160, text: 'const x = 1;' },
+      { from: 160, to: 170, text: '```' },
+      { from: 170, to: 175, text: '$$' },
+      { from: 175, to: 190, text: 'E = mc^2' },
+      { from: 190, to: 195, text: '$$' },
+      { from: 195, to: 215, text: 'Plain outro sentence.' },
+    ]);
+
+    expect(chunks).toHaveLength(5);
+    expect(chunks[0]).toMatchObject({ from: 20, to: 40 });
+    expect(chunks[0].html).toContain('<h2>Section Title</h2>');
+
+    expect(chunks[1]).toMatchObject({ from: 40, to: 70 });
+    expect(chunks[1].html).toContain('<ul><li>First item</li><li>Second item</li></ul>');
+
+    expect(chunks[2]).toMatchObject({ from: 70, to: 130 });
+    expect(chunks[2].html).toContain('<table>');
+    expect(chunks[2].html).toContain('<th>Col A</th>');
+
+    expect(chunks[3]).toMatchObject({ from: 130, to: 170 });
+    expect(chunks[3].html).toContain('<pre><code class="language-ts">const x = 1;');
+
+    expect(chunks[4]).toMatchObject({ from: 170, to: 195 });
+    expect(chunks[4].html).toContain('katex-display');
+  });
+
+  it('unwraps single-paragraph inline markdown HTML without stripping multi-paragraph HTML', () => {
+    expect(unwrapSingleParagraphHtml('<p><strong>bold</strong></p>')).toBe(
+      '<strong>bold</strong>'
+    );
+    expect(unwrapSingleParagraphHtml('<p>One</p><p>Two</p>')).toBe(
+      '<p>One</p><p>Two</p>'
     );
   });
 });
