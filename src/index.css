@@ -206,6 +206,16 @@
   font-weight: 700;
 }
 
+.tiptap-editor .ProseMirror h1 strong,
+.tiptap-editor .ProseMirror h1 b,
+.tiptap-editor .ProseMirror h2 strong,
+.tiptap-editor .ProseMirror h2 b,
+.tiptap-editor .ProseMirror h3 strong,
+.tiptap-editor .ProseMirror h3 b {
+  color: inherit;
+  font-weight: inherit;
+}
+
 .tiptap-editor .ProseMirror em,
 .tiptap-editor .ProseMirror i {
   color: #7e22ce;
@@ -588,6 +598,16 @@ html.dark .tiptap-editor .ProseMirror h3 {
 html.dark .tiptap-editor .ProseMirror strong,
 html.dark .tiptap-editor .ProseMirror b {
   color: #fbbf24;
+}
+
+html.dark .tiptap-editor .ProseMirror h1 strong,
+html.dark .tiptap-editor .ProseMirror h1 b,
+html.dark .tiptap-editor .ProseMirror h2 strong,
+html.dark .tiptap-editor .ProseMirror h2 b,
+html.dark .tiptap-editor .ProseMirror h3 strong,
+html.dark .tiptap-editor .ProseMirror h3 b {
+  color: inherit;
+  font-weight: inherit;
 }
 
 html.dark .tiptap-editor .ProseMirror em,
