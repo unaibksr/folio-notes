@@ -688,8 +688,18 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
                     )}
 
                     {errorMsg && (
-                      <div className="p-2.5 rounded-xl border border-red-500/30 bg-red-500/10 text-[11px] text-red-600 dark:text-red-400">
-                        {errorMsg}
+                      <div className="p-2.5 rounded-xl border border-red-500/30 bg-red-500/10 text-[11px] text-red-600 dark:text-red-400 space-y-1.5">
+                        <p>{errorMsg}</p>
+                        {!hasSavedKey && (
+                          <button
+                            type="button"
+                            onClick={() => setShowSettings(true)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-red-500/15 hover:bg-red-500/25 font-medium transition-colors cursor-pointer"
+                          >
+                            <KeyRound className="w-3 h-3" />
+                            <span>Add Gemini Key in Settings</span>
+                          </button>
+                        )}
                       </div>
                     )}
 

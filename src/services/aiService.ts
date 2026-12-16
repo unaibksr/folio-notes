@@ -33,10 +33,10 @@ export class AiError extends Error {
 
 const GEMINI_API_KEY_STORAGE = 'folio-gemini-api-key';
 const GEMINI_MODEL = 'gemini-2.5-flash';
-const FREE_AI_ENDPOINT = 'https://text.pollinations.ai/openai';
-const FREE_AI_MODEL = 'openai-fast';
+const FREE_AI_ENDPOINT =
+  'https://devtoolbox-api.devtoolbox-api.workers.dev/ai/generate';
 const MAX_NOTE_CHARS_ONLINE = 24000;
-const MAX_FREE_AI_TOTAL_CHARS = 14000;
+const MAX_FREE_AI_TOTAL_CHARS = 8000;
 
 export function getStoredGeminiApiKey(): string {
   try {
@@ -356,6 +356,20 @@ async function callEdgeFunctionStreaming(
   return reply;
 }
 
+function formatFreeAiPrompt(
+  noteContext: AiNoteContext,
+  messages: AiMessage[],
+  prompt: string
+): string {
+  const chatMessages = buildFreeAiMessages(noteContext, messages, prompt);
+  const systemMsg = chatMessages.find((m) => m.role === 'system')?.content ?? '';
+  const turns = chatMessages
+    .filter((m) => m.role !== 'system')
+    .map((m) => `${m.role === 'assistant' ? 'Assistant' : 'User'}: ${m.content}`);
+
+  return [systemMsg, '', ...turns, 'Assistant:'].join('\n');
+}
+
 async function callFreeAiDirect(
   prompt: string,
   messages: AiMessage[],
@@ -363,59 +377,40 @@ async function callFreeAiDirect(
   onToken?: (accumulated: string) => void,
   signal?: AbortSignal
 ): Promise<string> {
-  const chatMessages = buildFreeAiMessages(noteContext, messages, prompt);
+  const formattedPrompt = formatFreeAiPrompt(noteContext, messages, prompt);
 
   const response = await fetch(FREE_AI_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     signal,
-    body: JSON.stringify({
-      model: FREE_AI_MODEL,
-      messages: chatMessages,
-      temperature: 0.5,
-      stream: true,
-    }),
+    body: JSON.stringify({ prompt: formattedPrompt }),
   });
 
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
+    const rawMessage = String(data?.error?.message || data?.error || '');
+    if (response.status === 402 || response.status === 429) {
+      throw new AiError(
+        'API_ERROR',
+        'The free AI service is currently rate-limited. Wait a minute and try again, or add a personal Gemini API key in AI Settings.'
+      );
+    }
     const message =
-      data?.error?.message || `Free AI request failed (${response.status})`;
+      rawMessage || `Free AI request failed (${response.status})`;
     throw new AiError('API_ERROR', message);
   }
 
-  const contentType = response.headers.get('content-type') || '';
-  if (contentType.includes('application/json')) {
-    const data = await response.json().catch(() => ({}));
-    const reply = String(data?.choices?.[0]?.message?.content ?? '').trim();
-    if (!reply) {
-      throw new AiError('API_ERROR', 'Free AI returned an empty response.');
-    }
-    onToken?.(reply);
-    return reply;
-  }
-
-  const reply = await readSseStream(
-    response,
-    (parsed) => {
-      const p = parsed as {
-        choices?: Array<{
-          delta?: { content?: string };
-          message?: { content?: string };
-        }>;
-      };
-      return (
-        p?.choices?.[0]?.delta?.content ??
-        p?.choices?.[0]?.message?.content ??
-        ''
-      );
-    },
-    onToken
-  );
-
+  const data = (await response.json().catch(() => ({}))) as {
+    response?: string;
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const reply = String(
+    data?.response ?? data?.choices?.[0]?.message?.content ?? ''
+  ).trim();
   if (!reply) {
     throw new AiError('API_ERROR', 'Free AI returned an empty response.');
   }
+  onToken?.(reply);
   return reply;
 }
 

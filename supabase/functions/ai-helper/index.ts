@@ -20,13 +20,14 @@ interface RequestPayload {
 }
 
 const MAX_NOTE_CHARS = 24000;
-const MAX_FREE_AI_TOTAL_CHARS = 14000;
+const MAX_FREE_AI_TOTAL_CHARS = 8000;
 const MAX_BODY_BYTES = 120_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 24;
 const GEMINI_MODEL = "gemini-2.5-flash";
-const FREE_AI_ENDPOINT = "https://text.pollinations.ai/openai";
-const FREE_AI_MODEL = "openai-fast";
+const FREE_AI_ENDPOINT =
+  "https://devtoolbox-api.devtoolbox-api.workers.dev/ai/generate";
+const FREE_AI_MODEL = "llama-3.2-3b-instruct";
 
 // Sliding-window per-IP rate limiter
 const ipHits = new Map<string, number[]>();
@@ -305,64 +306,36 @@ async function streamGemini(
   );
 }
 
+function formatFreeAiPrompt(
+  noteContext: NoteContext | undefined,
+  history: ChatTurn[],
+  prompt: string
+): string {
+  const messages = buildFreeAiMessages(noteContext, history, prompt);
+  const systemMsg = messages.find((m) => m.role === "system")?.content ?? "";
+  const turns = messages
+    .filter((m) => m.role !== "system")
+    .map((m) => `${m.role === "assistant" ? "Assistant" : "User"}: ${m.content}`);
+
+  return [systemMsg, "", ...turns, "Assistant:"].join("\n");
+}
+
 async function streamFreeAi(
   noteContext: NoteContext | undefined,
   history: ChatTurn[],
   prompt: string,
   corsHeaders: Record<string, string>
 ): Promise<Response> {
-  const messages = buildFreeAiMessages(noteContext, history, prompt);
-
-  const res = await fetch(FREE_AI_ENDPOINT, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: FREE_AI_MODEL,
-      messages,
-      temperature: 0.5,
-      stream: true,
-    }),
-  });
-
-  if (!res.ok) {
-    const errData = await res.json().catch(() => ({}));
-    throw new Error(
-      errData?.error?.message || `Free AI stream error (${res.status})`
-    );
-  }
-
-  const contentType = res.headers.get("content-type") ?? "";
-  if (contentType.includes("application/json") || !res.body) {
-    const data = await res.json().catch(() => ({}));
-    const reply = String(data?.choices?.[0]?.message?.content ?? "").trim();
-    const body = `data: ${JSON.stringify({ delta: reply })}\n\ndata: [DONE]\n\n`;
-    return new Response(body, {
-      status: 200,
-      headers: {
-        ...corsHeaders,
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache",
-      },
-    });
-  }
-
-  return pipeUpstreamSseToNormalizedSse(
-    res.body,
-    (parsed) => {
-      const p = parsed as {
-        choices?: Array<{
-          delta?: { content?: string };
-          message?: { content?: string };
-        }>;
-      };
-      return (
-        p?.choices?.[0]?.delta?.content ??
-        p?.choices?.[0]?.message?.content ??
-        ""
-      );
+  const { reply } = await callFreeAi(noteContext, history, prompt);
+  const body = `data: ${JSON.stringify({ delta: reply })}\n\ndata: [DONE]\n\n`;
+  return new Response(body, {
+    status: 200,
+    headers: {
+      ...corsHeaders,
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache",
     },
-    corsHeaders
-  );
+  });
 }
 
 async function callGemini(
@@ -426,26 +399,26 @@ async function callFreeAi(
   history: ChatTurn[],
   prompt: string
 ): Promise<{ reply: string; model: string }> {
-  const messages = buildFreeAiMessages(noteContext, history, prompt);
+  const formattedPrompt = formatFreeAiPrompt(noteContext, history, prompt);
 
   const res = await fetch(FREE_AI_ENDPOINT, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: FREE_AI_MODEL,
-      messages,
-      temperature: 0.5,
-    }),
+    body: JSON.stringify({ prompt: formattedPrompt }),
   });
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(
-      data?.error?.message || `Free AI provider error (${res.status})`
+      data?.error?.message ||
+        data?.error ||
+        `Free AI provider error (${res.status})`
     );
   }
 
-  const reply = String(data?.choices?.[0]?.message?.content ?? "").trim();
+  const reply = String(
+    data?.response ?? data?.choices?.[0]?.message?.content ?? ""
+  ).trim();
   if (!reply) {
     throw new Error("Free AI returned an empty response.");
   }
