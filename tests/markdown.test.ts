@@ -119,4 +119,19 @@ describe('markdown & sanitization utilities', () => {
       '<p>One</p><p>Two</p>'
     );
   });
+
+  it('normalizes Unicode bullets in AI markdown into proper HTML lists', () => {
+    const aiReply = [
+      'Here are the key points:',
+      '• **First point**: Simple explanation',
+      '• **Second point**: Another detail',
+      '  ◦ Nested detail',
+    ].join('\n');
+
+    const html = aiMarkdownToHtml(aiReply);
+    expect(html).toContain('<ul>');
+    expect(html).toContain('<li>');
+    expect(html).toContain('<strong>First point</strong>');
+    expect(html).not.toContain('•');
+  });
 });

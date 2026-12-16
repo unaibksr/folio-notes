@@ -71,9 +71,28 @@ const AiMarkdownContent: React.FC<{
   content: string;
   isFullscreen?: boolean;
 }> = React.memo(({ content, isFullscreen = false }) => {
-  const html = useMemo(() => aiMarkdownToHtml(content), [content]);
+  const html = useMemo(() => {
+    try {
+      return aiMarkdownToHtml(content);
+    } catch {
+      return '';
+    }
+  }, [content]);
+
+  if (!html && content.trim()) {
+    return (
+      <div
+        dir="auto"
+        className={`ai-markdown whitespace-pre-wrap${isFullscreen ? ' ai-markdown--fullscreen' : ''}`}
+      >
+        {content}
+      </div>
+    );
+  }
+
   return (
     <div
+      dir="auto"
       className={`ai-markdown${isFullscreen ? ' ai-markdown--fullscreen' : ''}`}
       dangerouslySetInnerHTML={{ __html: html }}
     />
@@ -599,6 +618,7 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
                             }`}
                           >
                             <div
+                              dir={msg.role === 'user' ? 'auto' : undefined}
                               className={`max-w-[90%] rounded-2xl break-words ${
                                 isAiFullscreen
                                   ? 'px-4 py-3 text-base leading-relaxed'

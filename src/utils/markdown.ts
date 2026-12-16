@@ -113,7 +113,8 @@ function normalizeLatexDelimiters(markdown: string, unwrapNumbers: boolean): str
   return segments
     .map((segment, index) => {
       if (index % 2 === 1) return segment;
-      const converted = segment
+      const withBullets = segment.replace(/^([ \t]*)[•◦▪]\s+/gm, '$1- ');
+      const converted = withBullets
         .replace(/\\\[([\s\S]+?)\\\]/g, (_, inner: string) => `\n$$\n${inner.trim()}\n$$\n`)
         .replace(/^[ \t]*\$\$([^\n]+?)\$\$[ \t]*$/gm, (_, inner: string) => `\n$$\n${inner.trim()}\n$$\n`)
         .replace(/\\\(([^\n]+?)\\\)/g, (_, inner: string) => `$${inner.trim()}$`);
