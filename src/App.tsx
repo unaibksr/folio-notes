@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   BookOpen,
+  Clock,
   Cloud,
   CloudOff,
   Folder as FolderIcon,
@@ -23,6 +24,7 @@ import {
   PanelLeftOpen,
   Pin,
   Plus,
+  Printer,
   RefreshCw,
   RotateCcw,
   Search,
@@ -32,34 +34,10 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import {
-  emptyArchive,
-  getAllFolders,
-  getAllNotes,
-  getNoteById,
-  nextMonotonicTimestamp,
-  permanentlyDeleteNote,
-  purgeExpiredArchivedNotes,
-  restoreNote,
-  saveFolder,
-  saveNote,
-  seedInitialDataIfEmpty,
-  softDeleteFolder,
-  softDeleteNote,
-  subscribeCrossTabDbChanges,
-} from './db/indexedDb';
-import {
-  deleteRemoteNotes,
-  subscribeToRealtimeSync,
-  syncWithSupabase,
-} from './services/syncService';
 import type {
-  Folder,
   FolderFilter,
   MobileTab,
-  Note,
   SubjectFilter,
-  SyncStatus,
   ThemeMode,
   WorkspaceScope,
 } from './types/note';
@@ -70,15 +48,17 @@ import {
   groupNotesBySubject,
 } from './utils/subjects';
 import {
-  computeWordCountAndReadingTime,
   formatArchiveRemaining,
   formatRelativeTime,
-  generateId,
   stripHtml,
 } from './utils/text';
 import { Sidebar } from './components/Sidebar/Sidebar';
 import type { RobotHelperHandle } from './components/AI/RobotHelper';
+import { useAppearance } from './hooks/useAppearance';
 import { useBackHandler } from './hooks/useBackHandler';
+import { useFolders } from './hooks/useFolders';
+import { useNotes } from './hooks/useNotes';
+import { useSync } from './hooks/useSync';
 import {
   RichTextEditor,
   type RichTextEditorHandle,
@@ -95,11 +75,7 @@ import {
   type ConfirmDialogConfig,
 } from './components/Common/ConfirmDialog';
 import {
-  DEFAULT_FONT_SCALE,
-  FONT_SCALE_STEP,
   FontSizeControls,
-  MAX_FONT_SCALE,
-  MIN_FONT_SCALE,
 } from './components/Common/FontSizeControls';
 
 const LazyRobotHelper = lazy(() =>
@@ -113,57 +89,6 @@ const LazyCommandPalette = lazy(() =>
     default: m.CommandPalette,
   }))
 );
-
-const FONT_SCALE_STORAGE_KEY = 'folio-font-scale';
-const THEME_STORAGE_KEY = 'folio-theme';
-
-const THEME_ORDER: ThemeMode[] = ['light', 'dark'];
-
-const THEME_META: Record<
-  ThemeMode,
-  { label: string; nextLabel: string; metaColor: string }
-> = {
-  light: {
-    label: 'Editorial Light',
-    nextLabel: 'AMOLED Dark',
-    metaColor: '#FAF8F4',
-  },
-  dark: {
-    label: 'AMOLED Dark',
-    nextLabel: 'Editorial Light',
-    metaColor: '#000000',
-  },
-};
-
-function loadInitialTheme(): ThemeMode {
-  if (typeof window === 'undefined') return 'light';
-  try {
-    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === 'dark' || saved === 'light') {
-      return saved;
-    }
-  } catch {
-    // Ignore storage access errors in restricted mobile WebViews
-  }
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches
-    ? 'dark'
-    : 'light';
-}
-
-function loadInitialFontScale(): number {
-  if (typeof window === 'undefined') return DEFAULT_FONT_SCALE;
-  try {
-    const raw = window.localStorage.getItem(FONT_SCALE_STORAGE_KEY);
-    const parsed = raw ? Number.parseFloat(raw) : Number.NaN;
-    if (!Number.isFinite(parsed)) return DEFAULT_FONT_SCALE;
-    return Math.min(
-      MAX_FONT_SCALE,
-      Math.max(MIN_FONT_SCALE, Math.round(parsed * 10) / 10)
-    );
-  } catch {
-    return DEFAULT_FONT_SCALE;
-  }
-}
 
 const WORKSPACE_SCOPE_STORAGE_KEY = 'folio-workspace-scope';
 const WORKSPACE_SUBJECT_STORAGE_KEY = 'folio-workspace-subject';
@@ -228,12 +153,6 @@ export function App() {
   const initialDeepLink = useMemo(() => readUrlDeepLink(), []);
   const initialScope = useMemo(() => loadInitialWorkspaceScope(), []);
 
-  const [notes, setNotes] = useState<Note[]>([]);
-  const [archivedNotes, setArchivedNotes] = useState<Note[]>([]);
-  const [folders, setFolders] = useState<Folder[]>([]);
-  const [activeNoteId, setActiveNoteId] = useState<string | null>(
-    initialDeepLink.noteId
-  );
   const [activeFilter, setActiveFilter] = useState<FolderFilter>('all');
   const [activeSubject, setActiveSubject] = useState<SubjectFilter>(
     loadInitialSubject
@@ -243,10 +162,6 @@ export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
-  const [syncError, setSyncError] = useState<string | null>(null);
-  const [fontScale, setFontScale] = useState<number>(loadInitialFontScale);
-  const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme);
   const [confirmDialog, setConfirmDialog] =
     useState<ConfirmDialogConfig | null>(null);
 
@@ -258,350 +173,82 @@ export function App() {
   // Mobile stack navigation
   const [mobileTab, setMobileTab] = useState<MobileTab>('notes');
   const [mobileEditorOpen, setMobileEditorOpen] = useState(false);
-
-  // Folder modal
-  const [folderModal, setFolderModal] = useState<{
-    open: boolean;
-    editing?: Folder;
-  }>({ open: false });
-
-  useBackHandler(!mobileEditorOpen && mobileTab !== 'notes', () =>
-    setMobileTab('notes')
-  );
-  useBackHandler(
-    !mobileEditorOpen &&
-      mobileTab === 'notes' &&
-      !scopePromptOpen &&
-      workspaceScope?.kind !== 'folder' &&
-      activeFilter !== 'all',
-    () => setActiveFilter('all')
-  );
-  useBackHandler(mobileEditorOpen, () => setMobileEditorOpen(false));
-  useBackHandler(isFullscreen, () => setIsFullscreen(false));
-  useBackHandler(isPaletteOpen, () => setIsPaletteOpen(false));
-  useBackHandler(folderModal.open, () => setFolderModal({ open: false }));
-
-  // Undo delete toast
-  const [undoToast, setUndoToast] = useState<{
-    noteId: string;
-    title: string;
-  } | null>(null);
-  const undoTimerRef = useRef<number | null>(null);
-
-  // Tag input state
   const [tagInput, setTagInput] = useState('');
 
-  const syncTimeoutRef = useRef<number | null>(null);
-  const saveTimeoutRef = useRef<number | null>(null);
-  const pendingNoteRef = useRef<Note | null>(null);
-  const notesRef = useRef<Note[]>([]);
-  const activeNoteIdRef = useRef<string | null>(activeNoteId);
   const editorHandleRef = useRef<RichTextEditorHandle>(null);
   const robotHelperRef = useRef<RobotHelperHandle>(null);
 
-  useEffect(() => {
-    notesRef.current = notes;
-  }, [notes]);
+  const {
+    theme,
+    setTheme,
+    themeButtonTitle,
+    handleCycleTheme,
+    fontScale,
+    handleDecreaseFontSize,
+    handleResetFontSize,
+    handleIncreaseFontSize,
+    highlightColons,
+    highlightQuotes,
+    toggleHighlightColons,
+    toggleHighlightQuotes,
+  } = useAppearance();
 
-  useEffect(() => {
-    activeNoteIdRef.current = activeNoteId;
-  }, [activeNoteId]);
+  const {
+    notes,
+    archivedNotes,
+    folders,
+    activeNoteId,
+    setActiveNoteId,
+    notesRef,
+    activeNoteIdRef,
+    undoToast,
+    setUndoToast,
+    bindMutationContext,
+    flushPendingSave,
+    reloadFromDb,
+    handleSelectNote,
+    handleCreateNote,
+    handleUpdateActiveNote,
+    handleDeleteNote,
+    handleUndoDelete,
+    handleRestoreNote,
+    handlePermanentDeleteNote,
+    handleEmptyArchive,
+    handleTogglePin,
+  } = useNotes({
+    initialNoteId: initialDeepLink.noteId,
+    editorHandleRef,
+    setConfirmDialog,
+    setMobileEditorOpen,
+  });
 
-  const flushPendingSave = useCallback(async (): Promise<boolean> => {
-    editorHandleRef.current?.flushPendingContent();
-    if (saveTimeoutRef.current) {
-      window.clearTimeout(saveTimeoutRef.current);
-      saveTimeoutRef.current = null;
-    }
-    const pending = pendingNoteRef.current;
-    if (pending) {
-      pendingNoteRef.current = null;
-      await saveNote(pending);
-      return true;
-    }
-    return false;
-  }, []);
-
-  const reloadFromDb = useCallback(async () => {
-    const [dbNotes, loadedFolders] = await Promise.all([
-      getAllNotes(true),
-      getAllFolders(false),
-    ]);
-
-    const pending = pendingNoteRef.current;
-    let mergedAll = dbNotes;
-    if (pending) {
-      const dbMatch = dbNotes.find((n) => n.id === pending.id);
-      if (dbMatch && dbMatch.updatedAt > pending.updatedAt) {
-        pendingNoteRef.current = null;
-      } else if (dbMatch) {
-        mergedAll = dbNotes.map((n) => (n.id === pending.id ? pending : n));
-      } else {
-        mergedAll = [pending, ...dbNotes];
-      }
-    }
-
-    const loadedNotes = mergedAll
-      .filter((n) => !n.deleted)
-      .sort((a, b) => {
-        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-        return b.updatedAt - a.updatedAt;
-      });
-    const loadedArchived = mergedAll
-      .filter((n) => n.deleted)
-      .sort(
-        (a, b) => (b.deletedAt ?? b.updatedAt) - (a.deletedAt ?? a.updatedAt)
-      );
-
-    notesRef.current = loadedNotes;
-    setNotes(loadedNotes);
-    setArchivedNotes(loadedArchived);
-    setFolders(loadedFolders);
-    setActiveNoteId((prev) => {
-      const next =
-        prev && mergedAll.some((n) => n.id === prev)
-          ? prev
-          : (loadedNotes[0]?.id ?? null);
-      activeNoteIdRef.current = next;
-      return next;
-    });
-    return { loadedNotes, loadedArchived, loadedFolders };
-  }, []);
-
-  const triggerSync = useCallback(
-    async (options?: { silent?: boolean }) => {
-      await flushPendingSave();
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        setSyncStatus('offline');
-        return;
-      }
-      if (!options?.silent) {
-        setSyncStatus('syncing');
-      }
-      const result = await syncWithSupabase();
-      if (result.status === 'error') {
-        setSyncError(result.error || 'Sync failed');
-      } else {
-        setSyncError(null);
-      }
-      setSyncStatus(result.status);
-      if (result.status === 'synced') {
-        await reloadFromDb();
-      }
-    },
-    [flushPendingSave, reloadFromDb]
-  );
-
-  const handleManualSync = useCallback(() => {
-    void triggerSync();
-  }, [triggerSync]);
-
-  const scheduleBackgroundSync = useCallback(
-    (delayMs = 600) => {
-      if (syncTimeoutRef.current) {
-        window.clearTimeout(syncTimeoutRef.current);
-      }
-      syncTimeoutRef.current = window.setTimeout(() => {
-        syncTimeoutRef.current = null;
-        void triggerSync();
-      }, delayMs);
-    },
-    [triggerSync]
-  );
-
-  const flushAndSyncSoon = useCallback(() => {
-    void (async () => {
-      const hadPending = await flushPendingSave();
-      const currentId = activeNoteIdRef.current;
-      const currentNote = currentId
-        ? notesRef.current.find((n) => n.id === currentId)
-        : undefined;
-      if (hadPending || (currentNote && !currentNote.synced)) {
-        scheduleBackgroundSync(80);
-      }
-    })();
-  }, [flushPendingSave, scheduleBackgroundSync]);
-
-  // Initial load from IndexedDB + Realtime + Cross-Tab + Visibility/Online sync
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      await seedInitialDataIfEmpty();
-      const expiredIds = await purgeExpiredArchivedNotes();
-      if (expiredIds.length > 0) {
-        void deleteRemoteNotes(expiredIds);
-      }
-      const { loadedNotes } = await reloadFromDb();
-      if (mounted && loadedNotes.length > 0) {
+  const handleInitialNotesLoaded = useCallback(
+    (loadedNotes: typeof notes) => {
+      if (loadedNotes.length > 0) {
         setActiveNoteId((prev) => prev ?? loadedNotes[0].id);
       }
-      if (mounted) {
-        void triggerSync();
-      }
-    })();
+    },
+    [setActiveNoteId]
+  );
 
-    const unsubscribeRealtime = subscribeToRealtimeSync(() => {
-      if (!mounted) return;
-      setSyncError(null);
-      setSyncStatus('synced');
-      void reloadFromDb();
-    });
-
-    const unsubscribeCrossTab = subscribeCrossTabDbChanges(() => {
-      if (!mounted) return;
-      void reloadFromDb();
-    });
-
-    const purgeInterval = window.setInterval(() => {
-      void (async () => {
-        const expiredIds = await purgeExpiredArchivedNotes();
-        if (expiredIds.length > 0) {
-          void deleteRemoteNotes(expiredIds);
-          await reloadFromDb();
-        }
-      })();
-    }, 60 * 60 * 1000);
-
-    // Lightweight periodic delta sync while tab is visible
-    const heartbeatInterval = window.setInterval(() => {
-      if (
-        typeof document !== 'undefined' &&
-        document.visibilityState === 'visible' &&
-        (typeof navigator === 'undefined' || navigator.onLine)
-      ) {
-        void triggerSync({ silent: true });
-      }
-    }, 30 * 1000);
-
-    const handleOnline = () => {
-      void triggerSync();
-    };
-    const handleOffline = () => setSyncStatus('offline');
-    const handleFocus = () => {
-      if (typeof navigator === 'undefined' || navigator.onLine) {
-        void triggerSync({ silent: true });
-      }
-    };
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        void (async () => {
-          await flushPendingSave();
-          if (typeof navigator === 'undefined' || navigator.onLine) {
-            void syncWithSupabase();
-          }
-        })();
-      } else if (document.visibilityState === 'visible') {
-        void triggerSync({ silent: true });
-      }
-    };
-    const handlePageHide = () => {
-      void (async () => {
-        await flushPendingSave();
-        if (typeof navigator === 'undefined' || navigator.onLine) {
-          void syncWithSupabase();
-        }
-      })();
-    };
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    window.addEventListener('focus', handleFocus);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('pagehide', handlePageHide);
-
-    return () => {
-      mounted = false;
-      if (syncTimeoutRef.current) {
-        window.clearTimeout(syncTimeoutRef.current);
-      }
-      unsubscribeRealtime();
-      unsubscribeCrossTab();
-      window.clearInterval(purgeInterval);
-      window.clearInterval(heartbeatInterval);
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-      window.removeEventListener('focus', handleFocus);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('pagehide', handlePageHide);
-      void flushPendingSave();
-    };
-  }, [reloadFromDb, triggerSync, flushPendingSave]);
-
-  // Apply theme class, theme-color meta, and persist to localStorage
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-    const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) {
-      metaTheme.setAttribute('content', THEME_META[theme].metaColor);
-    }
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [theme]);
-
-  const handleCycleTheme = useCallback(() => {
-    setTheme((prev) => {
-      const idx = THEME_ORDER.indexOf(prev);
-      return THEME_ORDER[(idx + 1) % THEME_ORDER.length];
-    });
-  }, []);
+  const {
+    syncStatus,
+    syncError,
+    handleManualSync,
+    scheduleBackgroundSync,
+    flushAndSyncSoon,
+  } = useSync({
+    flushPendingSave,
+    reloadFromDb,
+    notesRef,
+    activeNoteIdRef,
+    onInitialNotesLoaded: handleInitialNotesLoaded,
+  });
 
   const renderThemeIcon = (mode: ThemeMode) => {
     if (mode === 'dark') return <Moon className="w-4 h-4" />;
     return <Sun className="w-4 h-4" />;
   };
-
-  const themeButtonTitle = `Theme: ${THEME_META[theme].label} (click for ${THEME_META[theme].nextLabel})`;
-
-  // Apply global root font scale & persist to localStorage
-  useEffect(() => {
-    const isDefault = Math.abs(fontScale - DEFAULT_FONT_SCALE) < 0.001;
-    document.documentElement.style.fontSize = isDefault
-      ? ''
-      : `${Math.round(fontScale * 100)}%`;
-    try {
-      window.localStorage.setItem(FONT_SCALE_STORAGE_KEY, String(fontScale));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [fontScale]);
-
-  const handleDecreaseFontSize = useCallback(() => {
-    setFontScale((prev) =>
-      Math.max(MIN_FONT_SCALE, Math.round((prev - FONT_SCALE_STEP) * 10) / 10)
-    );
-  }, []);
-
-  const handleResetFontSize = useCallback(() => {
-    setFontScale(DEFAULT_FONT_SCALE);
-  }, []);
-
-  const handleIncreaseFontSize = useCallback(() => {
-    setFontScale((prev) =>
-      Math.min(MAX_FONT_SCALE, Math.round((prev + FONT_SCALE_STEP) * 10) / 10)
-    );
-  }, []);
-
-  // Global shortcuts: Ctrl/Cmd + K for Command Palette, Escape to exit Fullscreen
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setIsPaletteOpen((prev) => !prev);
-      } else if (
-        e.key === 'Escape' &&
-        isFullscreen &&
-        !isPaletteOpen &&
-        !folderModal.open
-      ) {
-        setIsFullscreen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isFullscreen, isPaletteOpen, folderModal.open]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -695,6 +342,99 @@ export function App() {
       : 'all';
   }, [effectiveFilter, activeSubject, subjectSummary]);
 
+  useEffect(() => {
+    bindMutationContext({
+      canEditNotes,
+      activeFilter,
+      setActiveFilter,
+      effectiveFilter,
+      resolvedActiveSubject,
+      scheduleBackgroundSync,
+    });
+  }, [
+    bindMutationContext,
+    canEditNotes,
+    activeFilter,
+    effectiveFilter,
+    resolvedActiveSubject,
+    scheduleBackgroundSync,
+  ]);
+
+  const folderMap = useMemo(
+    () => new Map(folders.map((f) => [f.id, f])),
+    [folders]
+  );
+
+  const {
+    folderModal,
+    setFolderModal,
+    handleSaveFolder,
+    handleDeleteFolder,
+  } = useFolders({
+    canEditNotes,
+    activeFilter,
+    setActiveFilter,
+    folderMap,
+    notesRef,
+    flushPendingSave,
+    reloadFromDb,
+    scheduleBackgroundSync,
+    setConfirmDialog,
+  });
+
+  useBackHandler(!mobileEditorOpen && mobileTab !== 'notes', () =>
+    setMobileTab('notes')
+  );
+  useBackHandler(
+    !mobileEditorOpen &&
+      mobileTab === 'notes' &&
+      !scopePromptOpen &&
+      workspaceScope?.kind !== 'folder' &&
+      activeFilter !== 'all',
+    () => setActiveFilter('all')
+  );
+  useBackHandler(mobileEditorOpen, () => setMobileEditorOpen(false));
+  useBackHandler(isFullscreen, () => setIsFullscreen(false));
+  useBackHandler(isPaletteOpen, () => setIsPaletteOpen(false));
+  useBackHandler(folderModal.open, () => setFolderModal({ open: false }));
+
+  // Global shortcuts: Ctrl/Cmd + K for Command Palette, Escape to exit Fullscreen
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsPaletteOpen((prev) => !prev);
+      } else if (
+        e.key === 'Escape' &&
+        isFullscreen &&
+        !isPaletteOpen &&
+        !folderModal.open
+      ) {
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isFullscreen, isPaletteOpen, folderModal.open]);
+
+  // Global shortcut: Alt+N for quick New Note
+  useEffect(() => {
+    const handleNewNoteShortcut = (e: KeyboardEvent) => {
+      if (
+        canEditNotes &&
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        e.key.toLowerCase() === 'n'
+      ) {
+        e.preventDefault();
+        void handleCreateNote();
+      }
+    };
+    window.addEventListener('keydown', handleNewNoteShortcut);
+    return () => window.removeEventListener('keydown', handleNewNoteShortcut);
+  }, [handleCreateNote, canEditNotes]);
+
   const filteredNotes = useMemo(() => {
     const q = deferredSearchQuery.trim().toLowerCase();
     const qWithoutHash = q.startsWith('#') ? q.slice(1) : q;
@@ -746,7 +486,7 @@ export function App() {
 
   useEffect(() => {
     activeNoteIdRef.current = resolvedActiveNoteId;
-  }, [resolvedActiveNoteId]);
+  }, [resolvedActiveNoteId, activeNoteIdRef]);
 
   // Keep browser URL query parameters (?folder=...&note=...) synced for shareable deep links
   useEffect(() => {
@@ -785,23 +525,6 @@ export function App() {
     }
   }, [workspaceScope, activeSubject]);
 
-  const folderMap = useMemo(
-    () => new Map(folders.map((f) => [f.id, f])),
-    [folders]
-  );
-
-  const handleSelectNote = useCallback(
-    async (id: string) => {
-      const hadPending = await flushPendingSave();
-      activeNoteIdRef.current = id;
-      setActiveNoteId(id);
-      if (hadPending) {
-        scheduleBackgroundSync(80);
-      }
-    },
-    [flushPendingSave, scheduleBackgroundSync]
-  );
-
   const handleChangeFilter = useCallback((filter: FolderFilter) => {
     setActiveFilter(filter);
     setActiveSubject('all');
@@ -828,382 +551,7 @@ export function App() {
         setActiveNoteId(nextNoteId);
       }
     },
-    [flushPendingSave]
-  );
-
-  const handleCreateNote = useCallback(async () => {
-    if (!canEditNotes) return;
-    await flushPendingSave();
-    const now = Date.now();
-    const folderId: string | null =
-      effectiveFilter !== 'all' &&
-      effectiveFilter !== 'unfiled' &&
-      effectiveFilter !== 'archive' &&
-      effectiveFilter !== '__restricted_empty__'
-        ? effectiveFilter
-        : null;
-
-    const subject: string | null =
-      effectiveFilter !== 'archive' &&
-      resolvedActiveSubject !== 'all' &&
-      resolvedActiveSubject !== 'none'
-        ? resolvedActiveSubject
-        : null;
-
-    if (activeFilter === 'archive') {
-      setActiveFilter('all');
-    }
-    const newNote: Note = {
-      id: generateId(),
-      title: '',
-      content: '',
-      plainText: '',
-      snippet: '',
-      folderId,
-      subject,
-      pinned: false,
-      tags: [],
-      wordCount: 0,
-      readingTime: 0,
-      updatedAt: now,
-      synced: false,
-      deleted: false,
-    };
-    await saveNote(newNote);
-    await reloadFromDb();
-    activeNoteIdRef.current = newNote.id;
-    setActiveNoteId(newNote.id);
-    setMobileEditorOpen(true);
-    scheduleBackgroundSync(120);
-  }, [
-    effectiveFilter,
-    resolvedActiveSubject,
-    activeFilter,
-    flushPendingSave,
-    reloadFromDb,
-    scheduleBackgroundSync,
-    canEditNotes,
-  ]);
-
-  // Global shortcut: Alt+N for quick New Note
-  useEffect(() => {
-    const handleNewNoteShortcut = (e: KeyboardEvent) => {
-      if (
-        canEditNotes &&
-        e.altKey &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        e.key.toLowerCase() === 'n'
-      ) {
-        e.preventDefault();
-        void handleCreateNote();
-      }
-    };
-    window.addEventListener('keydown', handleNewNoteShortcut);
-    return () => window.removeEventListener('keydown', handleNewNoteShortcut);
-  }, [handleCreateNote, canEditNotes]);
-
-  const handleUpdateActiveNote = useCallback(
-    (patch: Partial<Note>, plainText?: string) => {
-      if (!canEditNotes) return;
-      const currentId = activeNoteIdRef.current;
-      if (!currentId) return;
-      const baseNote =
-        pendingNoteRef.current?.id === currentId
-          ? pendingNoteRef.current
-          : notesRef.current.find((n) => n.id === currentId);
-      if (!baseNote) return;
-
-      const updatedContent =
-        patch.content !== undefined ? patch.content : baseNote.content;
-      const computedPlain =
-        plainText !== undefined
-          ? plainText
-          : patch.content !== undefined
-            ? stripHtml(updatedContent)
-            : (baseNote.plainText ?? stripHtml(baseNote.content));
-      const computedSnippet = computedPlain.slice(0, 160);
-
-      const metrics =
-        plainText !== undefined || patch.content !== undefined
-          ? computeWordCountAndReadingTime(computedPlain, true)
-          : {
-              wordCount: baseNote.wordCount,
-              readingTime: baseNote.readingTime,
-            };
-
-      const updated: Note = {
-        ...baseNote,
-        ...patch,
-        ...metrics,
-        plainText: computedPlain,
-        snippet: computedSnippet,
-        updatedAt: nextMonotonicTimestamp(baseNote.updatedAt),
-        synced: false,
-      };
-
-      setNotes((prev) => {
-        const next = prev.map((n) => (n.id === updated.id ? updated : n));
-        const sorted = next.sort((a, b) => {
-          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-          return b.updatedAt - a.updatedAt;
-        });
-        notesRef.current = sorted;
-        return sorted;
-      });
-
-      pendingNoteRef.current = updated;
-      if (saveTimeoutRef.current) {
-        window.clearTimeout(saveTimeoutRef.current);
-      }
-      saveTimeoutRef.current = window.setTimeout(() => {
-        void flushPendingSave();
-      }, 180);
-
-      scheduleBackgroundSync(600);
-    },
-    [flushPendingSave, scheduleBackgroundSync, canEditNotes]
-  );
-
-  const handleDeleteNote = useCallback(
-    async (id: string) => {
-      if (!canEditNotes) return;
-      if (pendingNoteRef.current?.id === id) {
-        if (saveTimeoutRef.current) window.clearTimeout(saveTimeoutRef.current);
-        saveTimeoutRef.current = null;
-        pendingNoteRef.current = null;
-      } else {
-        await flushPendingSave();
-      }
-      const target = notesRef.current.find((n) => n.id === id);
-      await softDeleteNote(id);
-      const { loadedNotes } = await reloadFromDb();
-
-      if (activeNoteId === id) {
-        setActiveNoteId(loadedNotes[0]?.id ?? null);
-        setMobileEditorOpen(false);
-      }
-
-      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
-      setUndoToast({
-        noteId: id,
-        title: target?.title || 'Untitled Note',
-      });
-      undoTimerRef.current = window.setTimeout(() => {
-        setUndoToast(null);
-      }, 5000);
-
-      scheduleBackgroundSync(120);
-    },
-    [
-      activeNoteId,
-      flushPendingSave,
-      reloadFromDb,
-      scheduleBackgroundSync,
-      canEditNotes,
-    ]
-  );
-
-  const handleUndoDelete = useCallback(async () => {
-    if (!undoToast) return;
-    await flushPendingSave();
-    await restoreNote(undoToast.noteId);
-    await reloadFromDb();
-    setActiveNoteId(undoToast.noteId);
-    setUndoToast(null);
-    scheduleBackgroundSync(120);
-  }, [undoToast, flushPendingSave, reloadFromDb, scheduleBackgroundSync]);
-
-  const handleRestoreNote = useCallback(
-    async (id: string) => {
-      if (!canEditNotes) return;
-      await flushPendingSave();
-      await restoreNote(id);
-      await reloadFromDb();
-      setActiveNoteId(id);
-      if (undoToast?.noteId === id) {
-        setUndoToast(null);
-      }
-      scheduleBackgroundSync(120);
-    },
-    [
-      flushPendingSave,
-      reloadFromDb,
-      undoToast,
-      scheduleBackgroundSync,
-      canEditNotes,
-    ]
-  );
-
-  const executePermanentDeleteNote = useCallback(
-    async (id: string) => {
-      if (!canEditNotes) return;
-      if (pendingNoteRef.current?.id === id) {
-        if (saveTimeoutRef.current) window.clearTimeout(saveTimeoutRef.current);
-        saveTimeoutRef.current = null;
-        pendingNoteRef.current = null;
-      } else {
-        await flushPendingSave();
-      }
-      await permanentlyDeleteNote(id);
-      void deleteRemoteNotes([id]);
-      const { loadedNotes, loadedArchived } = await reloadFromDb();
-      if (activeNoteId === id) {
-        const nextId =
-          activeFilter === 'archive'
-            ? (loadedArchived[0]?.id ?? null)
-            : (loadedNotes[0]?.id ?? null);
-        setActiveNoteId(nextId);
-        setMobileEditorOpen(false);
-      }
-      scheduleBackgroundSync(150);
-    },
-    [
-      activeNoteId,
-      activeFilter,
-      flushPendingSave,
-      reloadFromDb,
-      scheduleBackgroundSync,
-      canEditNotes,
-    ]
-  );
-
-  const handlePermanentDeleteNote = useCallback(
-    (id: string) => {
-      if (!canEditNotes) return;
-      const target =
-        archivedNotes.find((n) => n.id === id) ||
-        notesRef.current.find((n) => n.id === id);
-      setConfirmDialog({
-        title: 'Delete Note Permanently?',
-        description: `"${target?.title || 'Untitled Note'}" will be permanently deleted from this device and cloud storage. This cannot be undone.`,
-        confirmLabel: 'Delete Permanently',
-        destructive: true,
-        onConfirm: () => {
-          void executePermanentDeleteNote(id);
-        },
-      });
-    },
-    [archivedNotes, canEditNotes, executePermanentDeleteNote]
-  );
-
-  const executeEmptyArchive = useCallback(async () => {
-    if (!canEditNotes) return;
-    await flushPendingSave();
-    const deletedIds = await emptyArchive();
-    if (deletedIds.length > 0) {
-      void deleteRemoteNotes(deletedIds);
-    }
-    const { loadedNotes } = await reloadFromDb();
-    if (activeNoteId && deletedIds.includes(activeNoteId)) {
-      setActiveNoteId(loadedNotes[0]?.id ?? null);
-      setMobileEditorOpen(false);
-    }
-    if (deletedIds.length > 0) {
-      scheduleBackgroundSync(150);
-    }
-  }, [
-    activeNoteId,
-    flushPendingSave,
-    reloadFromDb,
-    scheduleBackgroundSync,
-    canEditNotes,
-  ]);
-
-  const handleEmptyArchive = useCallback(() => {
-    if (!canEditNotes || archivedNotes.length === 0) return;
-    setConfirmDialog({
-      title: 'Empty Archive?',
-      description: `All ${archivedNotes.length} archived ${
-        archivedNotes.length === 1 ? 'note' : 'notes'
-      } will be permanently deleted immediately. This cannot be undone.`,
-      confirmLabel: 'Empty Archive',
-      destructive: true,
-      onConfirm: () => {
-        void executeEmptyArchive();
-      },
-    });
-  }, [archivedNotes.length, canEditNotes, executeEmptyArchive]);
-
-  const handleTogglePin = useCallback(
-    async (id: string, e: React.MouseEvent) => {
-      e.stopPropagation();
-      if (!canEditNotes) return;
-      await flushPendingSave();
-      const target =
-        (await getNoteById(id)) ?? notesRef.current.find((n) => n.id === id);
-      if (!target) return;
-      await saveNote({
-        ...target,
-        pinned: !target.pinned,
-        updatedAt: nextMonotonicTimestamp(target.updatedAt),
-        synced: false,
-      });
-      await reloadFromDb();
-      scheduleBackgroundSync(120);
-    },
-    [flushPendingSave, reloadFromDb, scheduleBackgroundSync, canEditNotes]
-  );
-
-  const handleSaveFolder = async (name: string, color: string) => {
-    if (!canEditNotes) return;
-    await flushPendingSave();
-    if (folderModal.editing) {
-      await saveFolder({
-        ...folderModal.editing,
-        name,
-        color,
-        updatedAt: nextMonotonicTimestamp(folderModal.editing.updatedAt),
-        synced: false,
-      });
-    } else {
-      await saveFolder({
-        id: generateId(),
-        name,
-        color,
-        updatedAt: Date.now(),
-        synced: false,
-        deleted: false,
-      });
-    }
-    setFolderModal({ open: false });
-    await reloadFromDb();
-    scheduleBackgroundSync(120);
-  };
-
-  const executeDeleteFolder = useCallback(
-    async (id: string) => {
-      if (!canEditNotes) return;
-      await flushPendingSave();
-      await softDeleteFolder(id);
-      if (activeFilter === id) setActiveFilter('all');
-      await reloadFromDb();
-      scheduleBackgroundSync(120);
-    },
-    [activeFilter, canEditNotes, flushPendingSave, reloadFromDb, scheduleBackgroundSync]
-  );
-
-  const handleDeleteFolder = useCallback(
-    (id: string) => {
-      if (!canEditNotes) return;
-      const folder = folderMap.get(id);
-      const count = notesRef.current.filter((n) => n.folderId === id).length;
-      setConfirmDialog({
-        title: `Delete Folder "${folder?.name || 'Folder'}"?`,
-        description:
-          count > 0
-            ? `The folder will be removed, and its ${count} ${
-                count === 1 ? 'note' : 'notes'
-              } will be safely kept in Unfiled.`
-            : 'This empty folder will be removed.',
-        confirmLabel: 'Delete Folder',
-        destructive: true,
-        onConfirm: () => {
-          void executeDeleteFolder(id);
-        },
-      });
-    },
-    [canEditNotes, folderMap, executeDeleteFolder]
+    [flushPendingSave, notesRef, activeNoteIdRef, setActiveNoteId]
   );
 
   const handleAddTag = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -1295,6 +643,8 @@ export function App() {
               >
                 {syncStatus === 'syncing' ? (
                   <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--accent-strong)]" />
+                ) : syncStatus === 'pending' ? (
+                  <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                 ) : syncStatus === 'offline' ? (
                   <CloudOff className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                 ) : (
@@ -1652,6 +1002,15 @@ export function App() {
                       </span>
                       <button
                         type="button"
+                        onClick={() => window.print()}
+                        className="p-2 md:p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
+                        title="Export / Print PDF"
+                        aria-label="Export or Print PDF"
+                      >
+                        <Printer className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setIsFullscreen((f) => !f)}
                         className="p-2 md:p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
                         title="Distraction-free Fullscreen"
@@ -1789,6 +1148,10 @@ export function App() {
               note={activeNote}
               isFullscreen={isFullscreen}
               readOnly={isNoteReadOnly}
+              highlightColons={highlightColons}
+              highlightQuotes={highlightQuotes}
+              onToggleHighlightColons={toggleHighlightColons}
+              onToggleHighlightQuotes={toggleHighlightQuotes}
               onToggleFullscreen={() => setIsFullscreen((f) => !f)}
               onChangeContent={(html, plainText) =>
                 handleUpdateActiveNote({ content: html }, plainText)
@@ -1822,15 +1185,25 @@ export function App() {
                   <span className="hidden sm:inline-flex items-center gap-1.5">
                     <span
                       className={`w-1.5 h-1.5 rounded-full ${
-                        activeNote.synced || !canEditNotes
-                          ? 'bg-emerald-500'
-                          : 'bg-amber-500 animate-pulse'
+                        syncStatus === 'offline'
+                          ? 'bg-zinc-400'
+                          : activeNote.synced || !canEditNotes
+                            ? 'bg-emerald-500'
+                            : syncStatus === 'syncing'
+                              ? 'bg-sky-500 animate-pulse'
+                              : 'bg-amber-500 animate-pulse'
                       }`}
                     />
                     <span>
-                      {activeNote.synced || !canEditNotes
-                        ? 'Synced'
-                        : 'Syncing…'}
+                      {syncStatus === 'offline'
+                        ? activeNote.synced || !canEditNotes
+                          ? 'Offline'
+                          : 'Pending (offline)'
+                        : activeNote.synced || !canEditNotes
+                          ? 'Synced'
+                          : syncStatus === 'syncing'
+                            ? 'Syncing…'
+                            : 'Pending'}
                     </span>
                   </span>
                 </div>

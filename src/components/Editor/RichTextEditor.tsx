@@ -72,6 +72,10 @@ interface RichTextEditorProps {
   note: Note;
   isFullscreen: boolean;
   readOnly?: boolean;
+  highlightColons?: boolean;
+  highlightQuotes?: boolean;
+  onToggleHighlightColons?: () => void;
+  onToggleHighlightQuotes?: () => void;
   onToggleFullscreen: () => void;
   onChangeContent: (html: string, plainText: string) => void;
   onBlurFlush?: () => void;
@@ -224,6 +228,10 @@ export const RichTextEditor = forwardRef<
       note,
       isFullscreen,
       readOnly = false,
+      highlightColons = true,
+      highlightQuotes = true,
+      onToggleHighlightColons,
+      onToggleHighlightQuotes,
       onToggleFullscreen,
       onChangeContent,
       onBlurFlush,
@@ -641,6 +649,12 @@ export const RichTextEditor = forwardRef<
       URL.revokeObjectURL(url);
     };
 
+    const handleExportPdf = () => {
+      if (typeof window !== 'undefined') {
+        window.print();
+      }
+    };
+
     const handleCopyMarkdown = () => {
       if (!editor) return;
       const md = `# ${note.title || 'Untitled'}\n\n${htmlToMarkdown(editor.getHTML())}`;
@@ -827,7 +841,12 @@ export const RichTextEditor = forwardRef<
             onInsertImageFile={handleInsertImageFile}
             onRenderMarkdown={handleRenderMarkdown}
             onExportMarkdown={handleExportMarkdown}
+            onExportPdf={handleExportPdf}
             onCopyMarkdown={handleCopyMarkdown}
+            highlightColons={highlightColons}
+            highlightQuotes={highlightQuotes}
+            onToggleHighlightColons={onToggleHighlightColons}
+            onToggleHighlightQuotes={onToggleHighlightQuotes}
             onOpenLinkDialog={openLinkDialog}
             onOpenInlineMathDialog={() =>
               setDialogMode({ kind: 'mathInline', initialValue: '' })
@@ -995,7 +1014,9 @@ export const RichTextEditor = forwardRef<
           <div
             className={`${
               isFullscreen ? 'max-w-3xl mx-auto' : 'max-w-4xl w-full'
-            } tiptap-editor`}
+            } tiptap-editor${highlightColons ? '' : ' folio-no-colon-highlights'}${
+              highlightQuotes ? '' : ' folio-no-quote-highlights'
+            }`}
           >
             {note.title && (
               <h1

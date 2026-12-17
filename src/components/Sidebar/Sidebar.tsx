@@ -4,6 +4,7 @@ import {
   Archive,
   BookOpen,
   Check,
+  Clock,
   Cloud,
   CloudOff,
   FilePlus2,
@@ -119,6 +120,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-strong)]">
           <RefreshCw className="w-3 h-3 animate-spin" />
           <span>Syncing</span>
+        </span>
+      );
+    }
+    if (syncStatus === 'pending') {
+      return (
+        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+          <Clock className="w-3 h-3" />
+          <span>Pending</span>
         </span>
       );
     }

@@ -3,10 +3,10 @@ import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import remarkRehype from 'remark-rehype';
-import rehypeKatex from 'rehype-katex';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import rehypeStringify from 'rehype-stringify';
 import TurndownService from 'turndown';
+import { getCachedKatex, renderKatexWithModule } from './katexLoader';
 
 const markdownSanitizeSchema = {
   ...defaultSchema,
@@ -29,15 +29,112 @@ const markdownProcessor = unified()
   .use(remarkMath)
   .use(remarkRehype, { allowDangerousHtml: true })
   .use(rehypeSanitize, markdownSanitizeSchema)
-  .use(rehypeKatex)
+  .use(rehypeLazyKatex)
   .use(rehypeSafeLinks)
-  .use(rehypeStringify);
+  .use(rehypeStringify, { allowDangerousHtml: true });
 
 interface HastNode {
   type?: string;
   tagName?: string;
+  value?: string;
   properties?: Record<string, unknown>;
   children?: HastNode[];
+}
+
+function getHastText(node: HastNode): string {
+  if (node.type === 'text' && typeof node.value === 'string') {
+    return node.value;
+  }
+  if (!Array.isArray(node.children)) return '';
+  return node.children.map(getHastText).join('');
+}
+
+function hasMathClass(node: HastNode, target: string): boolean {
+  const cls = node.properties?.className;
+  if (Array.isArray(cls)) return cls.includes(target);
+  if (typeof cls === 'string') return cls.split(/\s+/).includes(target);
+  return false;
+}
+
+function transformKatexTree(node: HastNode): void {
+  if (!Array.isArray(node.children)) return;
+
+  for (let i = 0; i < node.children.length; i++) {
+    const child = node.children[i];
+    if (child.type !== 'element') continue;
+
+    // Handle <pre><code class="language-math ...">...</code></pre>
+    if (child.tagName === 'pre' && Array.isArray(child.children)) {
+      const codeChild = child.children.find(
+        (c) => c.type === 'element' && c.tagName === 'code'
+      );
+      if (
+        codeChild &&
+        (hasMathClass(codeChild, 'math-display') ||
+          hasMathClass(codeChild, 'language-math'))
+      ) {
+        const latex = getHastText(codeChild).trim();
+        const katexMod = getCachedKatex();
+        if (katexMod) {
+          node.children[i] = {
+            type: 'raw',
+            value: renderKatexWithModule(katexMod, latex, true),
+          };
+        } else {
+          node.children[i] = {
+            type: 'element',
+            tagName: 'div',
+            properties: {
+              'data-type': 'math-block',
+              'data-latex': latex,
+              className: ['folio-math-block'],
+            },
+            children: [{ type: 'text', value: `$$${latex}$$` }],
+          };
+        }
+        continue;
+      }
+    }
+
+    if (
+      child.tagName === 'code' &&
+      (hasMathClass(child, 'math-inline') ||
+        hasMathClass(child, 'math-display') ||
+        hasMathClass(child, 'language-math'))
+    ) {
+      const isDisplay = hasMathClass(child, 'math-display');
+      const latex = getHastText(child).trim();
+      const katexMod = getCachedKatex();
+      if (katexMod) {
+        node.children[i] = {
+          type: 'raw',
+          value: renderKatexWithModule(katexMod, latex, isDisplay),
+        };
+      } else {
+        node.children[i] = {
+          type: 'element',
+          tagName: isDisplay ? 'div' : 'span',
+          properties: {
+            'data-type': isDisplay ? 'math-block' : 'math-inline',
+            'data-latex': latex,
+            className: [isDisplay ? 'folio-math-block' : 'folio-math-inline'],
+          },
+          children: [
+            { type: 'text', value: isDisplay ? `$$${latex}$$` : `$${latex}$` },
+          ],
+        };
+      }
+      continue;
+    }
+
+    transformKatexTree(child);
+  }
+}
+
+function rehypeLazyKatex() {
+  return (tree: HastNode) => {
+    transformKatexTree(tree);
+  };
 }
 
 function sanitizeLinksTree(node: HastNode): void {
@@ -98,9 +195,9 @@ const aiMarkdownProcessor = unified()
   .use(remarkMath)
   .use(remarkRehype)
   .use(rehypeSanitize, markdownSanitizeSchema)
-  .use(rehypeKatex)
+  .use(rehypeLazyKatex)
   .use(rehypeSafeLinks)
-  .use(rehypeStringify);
+  .use(rehypeStringify, { allowDangerousHtml: true });
 
 function unwrapPlainNumberLatex(text: string): string {
   // Unwrap standalone numbers wrapped in inline LaTeX like $5$ -> 5 (ignoring $$5$$, escaped \$, and ^/_ suffixes)

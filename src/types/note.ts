@@ -1,4 +1,11 @@
-export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error' | 'unconfigured';
+export type SyncStatus =
+  | 'idle'
+  | 'pending'
+  | 'syncing'
+  | 'synced'
+  | 'offline'
+  | 'error'
+  | 'unconfigured';
 
 export interface Note {
   id: string;

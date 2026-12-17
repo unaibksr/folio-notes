@@ -48,6 +48,8 @@ const FREE_AI_TIMEOUT_MS = 25_000;
 const STREAM_IDLE_TIMEOUT_MS = 20_000;
 const EDGE_FUNCTION_COOLDOWN_MS = 5 * 60_000;
 const FREE_AI_MAX_ATTEMPTS = 2;
+const FREE_AI_STREAM_WORDS_PER_CHUNK = 3;
+const FREE_AI_STREAM_INTERVAL_MS = 18;
 
 let edgeFunctionCooldownUntil = 0;
 
@@ -583,8 +585,35 @@ function extractFreeAiReply(rawText: string): string {
   }
 }
 
+async function streamTextProgressively(
+  fullText: string,
+  onToken?: (accumulated: string) => void,
+  signal?: AbortSignal
+): Promise<string> {
+  if (!onToken) return fullText;
+  const tokens = fullText.match(/\S+\s*/g);
+  if (!tokens || tokens.length <= FREE_AI_STREAM_WORDS_PER_CHUNK) {
+    onToken(fullText);
+    return fullText;
+  }
+
+  let accumulated = '';
+  for (let i = 0; i < tokens.length; i += FREE_AI_STREAM_WORDS_PER_CHUNK) {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    accumulated += tokens.slice(i, i + FREE_AI_STREAM_WORDS_PER_CHUNK).join('');
+    onToken(accumulated);
+    if (i + FREE_AI_STREAM_WORDS_PER_CHUNK < tokens.length) {
+      await sleepWithSignal(FREE_AI_STREAM_INTERVAL_MS, signal);
+    }
+  }
+  return fullText;
+}
+
 async function callFreeAiOnce(
   formattedPrompt: string,
+  onToken?: (accumulated: string) => void,
   signal?: AbortSignal
 ): Promise<string> {
   const linked = createLinkedController(signal, FREE_AI_TIMEOUT_MS);
@@ -593,12 +622,13 @@ async function callFreeAiOnce(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: linked.signal,
-      body: JSON.stringify({ prompt: formattedPrompt }),
+      body: JSON.stringify({ prompt: formattedPrompt, stream: true }),
     });
 
-    const rawText = await response.text().catch(() => '');
+    const contentType = response.headers.get('content-type') || '';
 
     if (!response.ok) {
+      const rawText = await response.text().catch(() => '');
       let rawMessage = '';
       try {
         const data = JSON.parse(rawText) as {
@@ -624,11 +654,37 @@ async function callFreeAiOnce(
       throw new AiError('API_ERROR', message);
     }
 
+    if (contentType.includes('text/event-stream')) {
+      const sseReply = await readSseStream(
+        response,
+        (parsed) => {
+          const p = parsed as {
+            delta?: string;
+            response?: string;
+            choices?: Array<{ delta?: { content?: string }; text?: string }>;
+          };
+          return (
+            p?.delta ??
+            p?.response ??
+            p?.choices?.[0]?.delta?.content ??
+            p?.choices?.[0]?.text ??
+            ''
+          );
+        },
+        onToken
+      );
+      if (!sseReply) {
+        throw new AiError('API_ERROR', 'Free AI returned an empty response.');
+      }
+      return sseReply;
+    }
+
+    const rawText = await response.text().catch(() => '');
     const reply = extractFreeAiReply(rawText);
     if (!reply) {
       throw new AiError('API_ERROR', 'Free AI returned an empty response.');
     }
-    return reply;
+    return await streamTextProgressively(reply, onToken, signal);
   } catch (err) {
     if (linked.didTimeout() && !signal?.aborted) {
       throw new AiError(
@@ -654,9 +710,7 @@ async function callFreeAiDirect(
   let lastError: unknown;
   for (let attempt = 1; attempt <= FREE_AI_MAX_ATTEMPTS; attempt++) {
     try {
-      const reply = await callFreeAiOnce(formattedPrompt, signal);
-      onToken?.(reply);
-      return reply;
+      return await callFreeAiOnce(formattedPrompt, onToken, signal);
     } catch (err) {
       lastError = err;
       if (isAbortError(err) && signal?.aborted) {

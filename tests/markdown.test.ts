@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { loadKatex } from '../src/utils/katexLoader';
 import {
   aiMarkdownToHtml,
   cleanPastedText,
@@ -11,6 +12,9 @@ import {
 } from '../src/utils/markdown';
 
 describe('markdown & sanitization utilities', () => {
+  beforeAll(async () => {
+    await loadKatex();
+  });
   it('sanitizes unsafe raw HTML and javascript: links in AI markdown output', () => {
     const malicious = [
       '# Study Summary',

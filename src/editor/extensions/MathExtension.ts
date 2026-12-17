@@ -1,5 +1,9 @@
 import { Node, mergeAttributes, InputRule } from '@tiptap/core';
-import katex from 'katex';
+import {
+  getCachedKatex,
+  loadKatex,
+  renderKatexWithModule,
+} from '../../utils/katexLoader';
 
 export interface MathEditDetail {
   type: 'mathInline' | 'mathBlock';
@@ -9,14 +13,15 @@ export interface MathEditDetail {
 }
 
 export function renderKatexHtml(latex: string, displayMode: boolean): string {
-  try {
-    return katex.renderToString(latex || '\\text{?}', {
-      throwOnError: false,
-      displayMode,
-    });
-  } catch {
-    return latex;
+  const katexMod = getCachedKatex();
+  if (katexMod) {
+    return renderKatexWithModule(katexMod, latex, displayMode);
   }
+  const safe = (latex || '?')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  return `<code class="folio-math-pending">${displayMode ? `$$${safe}$$` : `$${safe}$`}</code>`;
 }
 
 function extractLatexFromElement(el: HTMLElement): string {
@@ -89,7 +94,19 @@ export const MathInline = Node.create({
       const render = (latex: string) => {
         dom.setAttribute('data-latex', latex);
         dom.title = `Math: ${latex} (click to edit)`;
-        dom.innerHTML = renderKatexHtml(latex, false);
+        const katexMod = getCachedKatex();
+        if (katexMod) {
+          dom.innerHTML = renderKatexWithModule(katexMod, latex, false);
+        } else {
+          dom.innerHTML = renderKatexHtml(latex, false);
+          void loadKatex().then((loaded) => {
+            dom.innerHTML = renderKatexWithModule(
+              loaded,
+              currentNode.attrs.latex,
+              false
+            );
+          });
+        }
       };
 
       render(currentNode.attrs.latex);
@@ -190,7 +207,19 @@ export const MathBlock = Node.create({
       const render = (latex: string) => {
         dom.setAttribute('data-latex', latex);
         dom.title = 'Click to edit equation';
-        dom.innerHTML = renderKatexHtml(latex, true);
+        const katexMod = getCachedKatex();
+        if (katexMod) {
+          dom.innerHTML = renderKatexWithModule(katexMod, latex, true);
+        } else {
+          dom.innerHTML = renderKatexHtml(latex, true);
+          void loadKatex().then((loaded) => {
+            dom.innerHTML = renderKatexWithModule(
+              loaded,
+              currentNode.attrs.latex,
+              true
+            );
+          });
+        }
       };
 
       render(currentNode.attrs.latex);

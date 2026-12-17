@@ -8,6 +8,11 @@ const smartDecorationsKey = new PluginKey<DecorationSet>('smartDecorations');
 const QUOTE_REGEX = /("[^"\n]{2,140}"|“[^”\n]{2,140}”)/g;
 const LABEL_REGEX = /^([A-Za-z][A-Za-z0-9 _-]{0,24}:)(?=\s|$)/;
 
+export interface SmartDecorationsOptions {
+  highlightColons: boolean;
+  highlightQuotes: boolean;
+}
+
 function findTextRangeInBlock(
   blockNode: ProseMirrorNode,
   blockPos: number,
@@ -47,7 +52,8 @@ function findTextRangeInBlock(
 function collectDecorationsInRange(
   doc: ProseMirrorNode,
   from: number,
-  to: number
+  to: number,
+  options: SmartDecorationsOptions = { highlightColons: true, highlightQuotes: true }
 ): Decoration[] {
   const decorations: Decoration[] = [];
   if (to <= from) return decorations;
@@ -72,7 +78,7 @@ function collectDecorationsInRange(
 
     // 2. Colon-prefixed labels at start of paragraph (e.g. "Q:", "Note:", "Key Idea:")
     //    and longer sentences ending with ":" (e.g. "Here are the main points to remember:")
-    if (node.type.name === 'paragraph') {
+    if (options.highlightColons && node.type.name === 'paragraph') {
       const rawText = node.textContent;
       const trimmedStart = rawText.trimStart();
       const leadingSpaces = rawText.length - trimmedStart.length;
@@ -111,6 +117,7 @@ function collectDecorationsInRange(
 
     // 3. Inline quote highlighting ("..." or “...”) in non-code text nodes
     if (
+      options.highlightQuotes &&
       node.isText &&
       node.text &&
       !node.marks.some((m) => m.type.name === 'code')
@@ -132,22 +139,26 @@ function collectDecorationsInRange(
   return decorations;
 }
 
-function buildDecorations(doc: ProseMirrorNode): DecorationSet {
+function buildDecorations(
+  doc: ProseMirrorNode,
+  options: SmartDecorationsOptions
+): DecorationSet {
   if (doc.content.size === 0) return DecorationSet.empty;
   return DecorationSet.create(
     doc,
-    collectDecorationsInRange(doc, 0, doc.content.size)
+    collectDecorationsInRange(doc, 0, doc.content.size, options)
   );
 }
 
 function updateDecorationsIncrementally(
   tr: Transaction,
-  oldSet: DecorationSet
+  oldSet: DecorationSet,
+  options: SmartDecorationsOptions
 ): DecorationSet {
   const { doc } = tr;
   if (doc.content.size === 0) return DecorationSet.empty;
   if (tr.steps.length === 0 || tr.steps.length > 16) {
-    return buildDecorations(doc);
+    return buildDecorations(doc, options);
   }
 
   // Gather touched top-level block ranges in the new document coordinates
@@ -193,7 +204,7 @@ function updateDecorationsIncrementally(
   // If touched ranges span more than 65% of the document, a clean full pass is faster
   const touchedSpan = merged.reduce((sum, r) => sum + (r.to - r.from), 0);
   if (touchedSpan > doc.content.size * 0.65) {
-    return buildDecorations(doc);
+    return buildDecorations(doc, options);
   }
 
   let nextSet = oldSet.map(tr.mapping, doc);
@@ -202,7 +213,7 @@ function updateDecorationsIncrementally(
     if (stale.length > 0) {
       nextSet = nextSet.remove(stale);
     }
-    const fresh = collectDecorationsInRange(doc, range.from, range.to);
+    const fresh = collectDecorationsInRange(doc, range.from, range.to, options);
     if (fresh.length > 0) {
       nextSet = nextSet.add(doc, fresh);
     }
@@ -210,20 +221,28 @@ function updateDecorationsIncrementally(
   return nextSet;
 }
 
-export const SmartDecorations = Extension.create({
+export const SmartDecorations = Extension.create<SmartDecorationsOptions>({
   name: 'smartDecorations',
 
+  addOptions() {
+    return {
+      highlightColons: true,
+      highlightQuotes: true,
+    };
+  },
+
   addProseMirrorPlugins() {
+    const options = this.options;
     return [
       new Plugin<DecorationSet>({
         key: smartDecorationsKey,
         state: {
           init(_, { doc }) {
-            return buildDecorations(doc);
+            return buildDecorations(doc, options);
           },
           apply(tr, oldSet) {
             if (tr.docChanged) {
-              return updateDecorationsIncrementally(tr, oldSet);
+              return updateDecorationsIncrementally(tr, oldSet, options);
             }
             return oldSet;
           },

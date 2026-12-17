@@ -351,13 +351,36 @@ async function streamFreeAi(
   corsHeaders: Record<string, string>
 ): Promise<Response> {
   const { reply } = await callFreeAi(noteContext, history, prompt);
-  const body = `data: ${JSON.stringify({ delta: reply })}\n\ndata: [DONE]\n\n`;
-  return new Response(body, {
+  const encoder = new TextEncoder();
+  const tokens = reply.match(/\S+\s*/g) ?? [reply];
+
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      try {
+        for (let i = 0; i < tokens.length; i += 3) {
+          const delta = tokens.slice(i, i + 3).join("");
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({ delta })}\n\n`)
+          );
+          if (i + 3 < tokens.length) {
+            await new Promise((r) => setTimeout(r, 15));
+          }
+        }
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        controller.close();
+      } catch {
+        controller.close();
+      }
+    },
+  });
+
+  return new Response(stream, {
     status: 200,
     headers: {
       ...corsHeaders,
       "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
     },
   });
 }

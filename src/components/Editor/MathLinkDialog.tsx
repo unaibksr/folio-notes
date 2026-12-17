@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
 import { renderKatexHtml } from '../../editor/extensions/MathExtension';
+import { getCachedKatex, loadKatex } from '../../utils/katexLoader';
 
 export type DialogMode =
   | { kind: 'link'; initialValue: string }
@@ -25,12 +26,28 @@ const MathLinkDialogContent: React.FC<{
   onClose: () => void;
 }> = ({ mode, onConfirm, onRemove, onClose }) => {
   const [value, setValue] = useState(mode.initialValue);
+  const [katexVersion, setKatexVersion] = useState(() =>
+    getCachedKatex() ? 1 : 0
+  );
 
   const isMath = mode.kind === 'mathInline' || mode.kind === 'mathBlock';
+
+  useEffect(() => {
+    if (!isMath || getCachedKatex()) return;
+    let active = true;
+    void loadKatex().then(() => {
+      if (active) setKatexVersion((v) => v + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isMath]);
+
   const previewHtml = useMemo(() => {
     if (!isMath) return '';
+    void katexVersion;
     return renderKatexHtml(value.trim() || '\\text{Preview}', mode.kind === 'mathBlock');
-  }, [isMath, mode.kind, value]);
+  }, [isMath, mode.kind, value, katexVersion]);
 
   const title =
     mode.kind === 'link'

@@ -133,6 +133,31 @@ describe('aiService', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('progressively streams multi-word free AI JSON responses in chunks', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ response: 'One two three four five six seven' }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }
+      )
+    );
+    globalThis.fetch = fetchMock;
+
+    const tokens: string[] = [];
+    const reply = await askNoteAi({
+      prompt: 'Count',
+      messages: [],
+      noteContext: { title: 'Note', content: 'Numbers' },
+      onToken: (t) => tokens.push(t),
+    });
+
+    expect(reply).toBe('One two three four five six seven');
+    expect(tokens.length).toBeGreaterThan(1);
+    expect(tokens[tokens.length - 1]).toBe('One two three four five six seven');
+  });
+
   it('does not retry on 429 rate-limit and throws AiError', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()

@@ -1,0 +1,4 @@
+# Normalize line endings across Windows/macOS/Linux so git commits stay clean
+* text=auto eol=lf
+
+*.{png,jpg,jpeg,gif,webp,ico,woff,woff2,ttf,eot,pdf} binary

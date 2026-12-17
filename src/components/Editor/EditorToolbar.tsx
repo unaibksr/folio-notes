@@ -23,6 +23,7 @@ import {
   Maximize2,
   Minimize2,
   MoreHorizontal,
+  Printer,
   Quote,
   Redo2,
   Sigma,
@@ -40,7 +41,12 @@ interface EditorToolbarProps {
   onInsertImageFile: (file: File) => void;
   onRenderMarkdown: () => boolean;
   onExportMarkdown: () => void;
+  onExportPdf: () => void;
   onCopyMarkdown: () => void;
+  highlightColons: boolean;
+  highlightQuotes: boolean;
+  onToggleHighlightColons?: () => void;
+  onToggleHighlightQuotes?: () => void;
   onOpenLinkDialog: () => void;
   onOpenInlineMathDialog: () => void;
   onOpenBlockMathDialog: () => void;
@@ -69,7 +75,12 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
   onInsertImageFile,
   onRenderMarkdown,
   onExportMarkdown,
+  onExportPdf,
   onCopyMarkdown,
+  highlightColons,
+  highlightQuotes,
+  onToggleHighlightColons,
+  onToggleHighlightQuotes,
   onOpenLinkDialog,
   onOpenInlineMathDialog,
   onOpenBlockMathDialog,
@@ -496,7 +507,62 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                       <Download className="w-3.5 h-3.5" />
                       Export .md File
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onExportPdf();
+                        setMoreOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md ${btnIdle}`}
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Export / Print PDF
+                    </button>
                   </div>
+
+                  {(onToggleHighlightColons || onToggleHighlightQuotes) && (
+                    <div className="border-t border-[var(--border-color)] pt-2 space-y-1">
+                      <div className="px-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        Smart Highlights
+                      </div>
+                      {onToggleHighlightColons && (
+                        <button
+                          type="button"
+                          onClick={onToggleHighlightColons}
+                          className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md ${btnIdle}`}
+                        >
+                          <span>Colon labels (Note:)</span>
+                          <span
+                            className={`w-3.5 h-3.5 rounded flex items-center justify-center border ${
+                              highlightColons
+                                ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                                : 'border-[var(--border-color)]'
+                            }`}
+                          >
+                            {highlightColons && <Check className="w-2.5 h-2.5" />}
+                          </span>
+                        </button>
+                      )}
+                      {onToggleHighlightQuotes && (
+                        <button
+                          type="button"
+                          onClick={onToggleHighlightQuotes}
+                          className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md ${btnIdle}`}
+                        >
+                          <span>Inline quotes (&ldquo;...&rdquo;)</span>
+                          <span
+                            className={`w-3.5 h-3.5 rounded flex items-center justify-center border ${
+                              highlightQuotes
+                                ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                                : 'border-[var(--border-color)]'
+                            }`}
+                          >
+                            {highlightQuotes && <Check className="w-2.5 h-2.5" />}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </>
             )}

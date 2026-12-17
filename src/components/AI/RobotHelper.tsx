@@ -18,12 +18,14 @@ import {
   Mic,
   Minimize2,
   Quote,
+  RefreshCw,
   RotateCcw,
   Send,
   Settings,
   Sparkles,
   Square,
   Trash2,
+  Volume2,
   X,
 } from 'lucide-react';
 import {
@@ -43,6 +45,12 @@ import {
 } from '../../services/aiService';
 import { useBackHandler } from '../../hooks/useBackHandler';
 import { aiMarkdownToHtml } from '../../utils/markdown';
+import {
+  containsMathDelimiters,
+  getCachedKatex,
+  loadKatex,
+} from '../../utils/katexLoader';
+import { speakText, stopSpeech } from '../../utils/speech';
 
 export interface RobotHelperHandle {
   askAboutSelection: (selectedText: string) => void;
@@ -76,13 +84,29 @@ const AiMarkdownContent: React.FC<{
   content: string;
   isFullscreen?: boolean;
 }> = React.memo(({ content, isFullscreen = false }) => {
+  const [katexVersion, setKatexVersion] = useState(() =>
+    getCachedKatex() ? 1 : 0
+  );
+
+  useEffect(() => {
+    if (getCachedKatex() || !containsMathDelimiters(content)) return;
+    let active = true;
+    void loadKatex().then(() => {
+      if (active) setKatexVersion((v) => v + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, [content]);
+
   const html = useMemo(() => {
+    void katexVersion;
     try {
       return aiMarkdownToHtml(content);
     } catch {
       return '';
     }
-  }, [content]);
+  }, [content, katexVersion]);
 
   if (!html && content.trim()) {
     return (
@@ -142,6 +166,7 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [copiedId, setCopiedId] = useState<string | null>(null);
     const [insertedId, setInsertedId] = useState<string | null>(null);
+    const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
     const [chatsByNote, setChatsByNote] = useState<Record<string, AiMessage[]>>(
       {}
     );
@@ -207,10 +232,19 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
           mediaRecorderRef.current.stop();
         }
         stopMediaTracks();
+        stopSpeech();
+        setSpeakingMsgId(null);
         setIsRecording(false);
         setRecordingSeconds(0);
       };
     }, [noteId, stopMediaTracks]);
+
+    useEffect(() => {
+      if (!isOpen) {
+        stopSpeech();
+        setSpeakingMsgId(null);
+      }
+    }, [isOpen]);
 
     useEffect(() => {
       if (isOpen && !showSettings) {
@@ -375,9 +409,16 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
     }, [isLoading, isRecording, isTranscribing, stopMediaTracks]);
 
     const handleSend = useCallback(
-      async (overridePrompt?: string, overrideSelection?: string) => {
+      async (
+        overridePrompt?: string,
+        overrideSelection?: string,
+        overrideHistory?: AiMessage[]
+      ) => {
         const promptText = (overridePrompt ?? input).trim();
         if (!promptText || isLoading) return;
+
+        stopSpeech();
+        setSpeakingMsgId(null);
 
         const activeSelection =
           overrideSelection !== undefined ? overrideSelection : selectedExcerpt;
@@ -397,10 +438,16 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
         };
 
         const targetNoteId = noteId;
-        const previousMessages = chatsByNoteRef.current[targetNoteId] ?? [];
+        const previousMessages =
+          overrideHistory ?? chatsByNoteRef.current[targetNoteId] ?? [];
+        const initialList = [...previousMessages, userMsg, assistantPlaceholder];
+        chatsByNoteRef.current = {
+          ...chatsByNoteRef.current,
+          [targetNoteId]: initialList,
+        };
         setChatsByNote((prev) => ({
           ...prev,
-          [targetNoteId]: [...previousMessages, userMsg, assistantPlaceholder],
+          [targetNoteId]: initialList,
         }));
         if (!overridePrompt) {
           setInput('');
@@ -411,6 +458,7 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
 
         const controller = new AbortController();
         abortControllerRef.current = controller;
+        let latestPartial = '';
 
         try {
           const reply = await askNoteAi({
@@ -424,6 +472,7 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
             },
             signal: controller.signal,
             onToken: (accumulated) => {
+              latestPartial = accumulated;
               setChatsByNote((prev) => {
                 const list = prev[targetNoteId] ?? [];
                 return {
@@ -448,6 +497,10 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
             userMsg,
             { ...assistantPlaceholder, content: reply },
           ];
+          chatsByNoteRef.current = {
+            ...chatsByNoteRef.current,
+            [targetNoteId]: finalList,
+          };
           setChatsByNote((prev) => ({
             ...prev,
             [targetNoteId]: finalList,
@@ -459,17 +512,25 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
             ((err instanceof DOMException && err.name === 'AbortError') ||
               (err instanceof Error && err.name === 'AbortError'));
 
-          setChatsByNote((prev) => {
-            const list = prev[targetNoteId] ?? [];
-            const cleaned = list.filter(
-              (m) => m.id !== assistantMsgId || m.content.trim().length > 0
-            );
-            void saveAiChatHistory(targetNoteId, cleaned);
-            return {
-              ...prev,
-              [targetNoteId]: cleaned,
-            };
-          });
+          const preservedText = latestPartial.trim();
+          const cleaned =
+            isAbort && preservedText.length > 0
+              ? [
+                  ...previousMessages,
+                  userMsg,
+                  { ...assistantPlaceholder, content: latestPartial },
+                ]
+              : [...previousMessages, userMsg];
+
+          chatsByNoteRef.current = {
+            ...chatsByNoteRef.current,
+            [targetNoteId]: cleaned,
+          };
+          setChatsByNote((prev) => ({
+            ...prev,
+            [targetNoteId]: cleaned,
+          }));
+          void saveAiChatHistory(targetNoteId, cleaned);
 
           if (!isAbort) {
             if (err instanceof AiError && err.code === 'MISSING_API_KEY') {
@@ -581,6 +642,8 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
     const handleClearChat = () => {
       abortControllerRef.current?.abort();
       abortControllerRef.current = null;
+      stopSpeech();
+      setSpeakingMsgId(null);
       setChatsByNote((prev) => {
         const next = { ...prev };
         delete next[noteId];
@@ -590,21 +653,51 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
       setErrorMsg(null);
     };
 
+    const handleRegenerate = (msgIndex: number) => {
+      if (isLoading) return;
+      const current = chatsByNoteRef.current[noteId] ?? [];
+      let userIndex = -1;
+      for (let i = msgIndex - 1; i >= 0; i--) {
+        if (current[i]?.role === 'user' && current[i].content.trim()) {
+          userIndex = i;
+          break;
+        }
+      }
+      if (userIndex === -1) return;
+      const userPrompt = current[userIndex].content;
+      const historyBefore = current.slice(0, userIndex);
+      void handleSend(userPrompt, undefined, historyBefore);
+    };
+
+    const handleToggleReadAloud = (msgId: string, text: string) => {
+      if (speakingMsgId === msgId) {
+        stopSpeech();
+        setSpeakingMsgId(null);
+        return;
+      }
+      setErrorMsg(null);
+      setSpeakingMsgId(msgId);
+      const started = speakText(text, {
+        onEnd: () => {
+          setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
+        },
+        onError: (msg) => {
+          setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
+          setErrorMsg(msg);
+        },
+      });
+      if (!started) {
+        setSpeakingMsgId(null);
+      }
+    };
+
     const handleRetryLast = () => {
       if (isLoading) return;
       const current = chatsByNoteRef.current[noteId] ?? [];
       const last = current[current.length - 1];
       if (!last || last.role !== 'user') return;
       const trimmedHistory = current.slice(0, -1);
-      chatsByNoteRef.current = {
-        ...chatsByNoteRef.current,
-        [noteId]: trimmedHistory,
-      };
-      setChatsByNote((prev) => ({
-        ...prev,
-        [noteId]: trimmedHistory,
-      }));
-      void handleSend(last.content);
+      void handleSend(last.content, undefined, trimmedHistory);
     };
 
     useBackHandler(isOpen, () => setIsOpen(false));
@@ -878,7 +971,7 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
                             </div>
                             {msg.role === 'assistant' &&
                               msg.content.trim().length > 0 && (
-                                <div className="mt-1 flex items-center gap-2.5">
+                                <div className="mt-1 flex flex-wrap items-center gap-2.5">
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -899,6 +992,45 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
                                       </>
                                     )}
                                   </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleToggleReadAloud(msg.id, msg.content)
+                                    }
+                                    className={`inline-flex items-center gap-1 text-[10px] px-1 cursor-pointer ${
+                                      speakingMsgId === msg.id
+                                        ? 'text-[var(--accent-strong)] font-medium'
+                                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                                    }`}
+                                    title={
+                                      speakingMsgId === msg.id
+                                        ? 'Stop reading aloud'
+                                        : 'Read aloud'
+                                    }
+                                  >
+                                    {speakingMsgId === msg.id ? (
+                                      <>
+                                        <Square className="w-2.5 h-2.5 fill-current" />
+                                        <span>Stop audio</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Volume2 className="w-3 h-3" />
+                                        <span>Read aloud</span>
+                                      </>
+                                    )}
+                                  </button>
+                                  {!isLoading && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRegenerate(msgIndex)}
+                                      className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)] px-1 cursor-pointer"
+                                      title="Regenerate reply"
+                                    >
+                                      <RefreshCw className="w-3 h-3" />
+                                      <span>Regenerate</span>
+                                    </button>
+                                  )}
                                   {onInsertIntoNote && (
                                     <button
                                       type="button"
