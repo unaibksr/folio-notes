@@ -37,6 +37,84 @@ const FREE_AI_ENDPOINT =
   'https://devtoolbox-api.devtoolbox-api.workers.dev/ai/generate';
 const MAX_NOTE_CHARS_ONLINE = 24000;
 const MAX_FREE_AI_TOTAL_CHARS = 8000;
+const EDGE_FUNCTION_TIMEOUT_MS = 15_000;
+const GEMINI_TIMEOUT_MS = 35_000;
+const FREE_AI_TIMEOUT_MS = 25_000;
+const STREAM_IDLE_TIMEOUT_MS = 20_000;
+const EDGE_FUNCTION_COOLDOWN_MS = 5 * 60_000;
+const FREE_AI_MAX_ATTEMPTS = 2;
+
+let edgeFunctionCooldownUntil = 0;
+
+export function resetAiServiceState(): void {
+  edgeFunctionCooldownUntil = 0;
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  );
+}
+
+function createLinkedController(
+  userSignal?: AbortSignal,
+  timeoutMs?: number
+): {
+  signal: AbortSignal;
+  didTimeout: () => boolean;
+  cleanup: () => void;
+} {
+  const controller = new AbortController();
+  let timedOut = false;
+  let timerId: ReturnType<typeof setTimeout> | undefined;
+
+  const onUserAbort = () => {
+    controller.abort();
+  };
+
+  if (userSignal) {
+    if (userSignal.aborted) {
+      controller.abort();
+    } else {
+      userSignal.addEventListener('abort', onUserAbort, { once: true });
+    }
+  }
+
+  if (timeoutMs && timeoutMs > 0 && !controller.signal.aborted) {
+    timerId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+  }
+
+  return {
+    signal: controller.signal,
+    didTimeout: () => timedOut,
+    cleanup: () => {
+      if (timerId !== undefined) clearTimeout(timerId);
+      userSignal?.removeEventListener('abort', onUserAbort);
+    },
+  };
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 export function getStoredGeminiApiKey(): string {
   try {
@@ -147,7 +225,8 @@ function buildFreeAiMessages(
 async function readSseStream(
   response: Response,
   extractDelta: (parsed: unknown) => string,
-  onToken?: (accumulated: string) => void
+  onToken?: (accumulated: string) => void,
+  idleTimeoutMs = STREAM_IDLE_TIMEOUT_MS
 ): Promise<string> {
   if (!response.body) {
     throw new AiError('API_ERROR', 'Streaming response body is unavailable.');
@@ -158,8 +237,33 @@ async function readSseStream(
   let buffer = '';
   let accumulated = '';
 
+  const readChunk = async () => {
+    if (!idleTimeoutMs || idleTimeoutMs <= 0) {
+      return reader.read();
+    }
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        reader.read(),
+        new Promise<never>((_, reject) => {
+          timerId = setTimeout(() => {
+            void reader.cancel().catch(() => {});
+            reject(
+              new AiError(
+                'API_ERROR',
+                'AI stream stalled without sending data. Please try again.'
+              )
+            );
+          }, idleTimeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timerId !== undefined) clearTimeout(timerId);
+    }
+  };
+
   while (true) {
-    const { done, value } = await reader.read();
+    const { done, value } = await readChunk();
     if (done) break;
 
     buffer += decoder.decode(value, { stream: true });
@@ -190,19 +294,27 @@ async function readSseStream(
     }
   }
 
-  const trailing = buffer.trim();
-  if (trailing.startsWith('data:')) {
-    const payload = trailing.slice(5).trim();
-    if (payload && payload !== '[DONE]') {
-      try {
-        const parsed: unknown = JSON.parse(payload);
-        const delta = extractDelta(parsed);
-        if (delta) {
-          accumulated += delta;
-          onToken?.(accumulated);
+  buffer += decoder.decode();
+  const trailingLines = buffer.split(/\r?\n/);
+  for (const rawLine of trailingLines) {
+    const trailing = rawLine.trim();
+    if (trailing.startsWith('data:')) {
+      const payload = trailing.slice(5).trim();
+      if (payload && payload !== '[DONE]') {
+        try {
+          const parsed = JSON.parse(payload) as { error?: string };
+          if (parsed && typeof parsed === 'object' && parsed.error) {
+            throw new AiError('API_ERROR', String(parsed.error));
+          }
+          const delta = extractDelta(parsed);
+          if (delta) {
+            accumulated += delta;
+            onToken?.(accumulated);
+          }
+        } catch (err) {
+          if (err instanceof AiError) throw err;
+          // Ignore trailing parse errors
         }
-      } catch {
-        // Ignore trailing parse errors
       }
     }
   }
@@ -223,57 +335,84 @@ async function callGeminiDirect(
     parts: [{ text: m.content }],
   }));
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:streamGenerateContent?alt=sse&key=${encodeURIComponent(
-      apiKey
-    )}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal,
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [
-            {
-              text: buildSystemInstruction(noteContext, MAX_NOTE_CHARS_ONLINE),
-            },
-          ],
-        },
-        contents: [...history, { role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.5,
-          maxOutputTokens: 1500,
-        },
-      }),
+  const linked = createLinkedController(signal, GEMINI_TIMEOUT_MS);
+  try {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:streamGenerateContent?alt=sse&key=${encodeURIComponent(
+        apiKey
+      )}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: linked.signal,
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [
+              {
+                text: buildSystemInstruction(noteContext, MAX_NOTE_CHARS_ONLINE),
+              },
+            ],
+          },
+          contents: [...history, { role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.5,
+            maxOutputTokens: 1500,
+          },
+        }),
+      }
+    );
+
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      const message =
+        data?.error?.message || `Gemini request failed (${response.status})`;
+      throw new AiError('API_ERROR', message);
     }
-  );
 
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    const message =
-      data?.error?.message || `Gemini request failed (${response.status})`;
-    throw new AiError('API_ERROR', message);
-  }
+    let lastFinishReason = '';
+    const reply = await readSseStream(
+      response,
+      (parsed) => {
+        const p = parsed as {
+          candidates?: Array<{
+            finishReason?: string;
+            content?: { parts?: Array<{ text?: string }> };
+          }>;
+        };
+        const candidate = p?.candidates?.[0];
+        if (candidate?.finishReason) {
+          lastFinishReason = candidate.finishReason;
+        }
+        return (
+          candidate?.content?.parts
+            ?.map((part) => part.text ?? '')
+            .join('') ?? ''
+        );
+      },
+      onToken
+    );
 
-  const reply = await readSseStream(
-    response,
-    (parsed) => {
-      const p = parsed as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      return (
-        p?.candidates?.[0]?.content?.parts
-          ?.map((part) => part.text ?? '')
-          .join('') ?? ''
+    if (!reply) {
+      if (lastFinishReason === 'SAFETY' || lastFinishReason === 'RECITATION') {
+        throw new AiError(
+          'API_ERROR',
+          'Gemini blocked this response due to safety filters.'
+        );
+      }
+      throw new AiError('API_ERROR', 'Gemini returned an empty response.');
+    }
+    return reply;
+  } catch (err) {
+    if (linked.didTimeout() && !signal?.aborted) {
+      throw new AiError(
+        'API_ERROR',
+        'Gemini took too long to respond. Please try again.'
       );
-    },
-    onToken
-  );
-
-  if (!reply) {
-    throw new AiError('API_ERROR', 'Gemini returned an empty response.');
+    }
+    throw err;
+  } finally {
+    linked.cleanup();
   }
-  return reply;
 }
 
 async function callEdgeFunctionStreaming(
@@ -305,55 +444,65 @@ async function callEdgeFunctionStreaming(
   }
 
   const endpoint = `${supabaseUrl.replace(/\/$/, '')}/functions/v1/ai-helper`;
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      apikey: supabaseAnonKey,
-      Authorization: `Bearer ${bearerToken}`,
-    },
-    signal,
-    body: JSON.stringify({
-      prompt,
-      messages: history,
-      noteContext,
-      stream: true,
-    }),
-  });
-
-  if (!response.ok) {
-    const errData = await response.json().catch(() => ({}));
-    throw new AiError(
-      'API_ERROR',
-      errData?.message ||
-        errData?.error ||
-        `Edge Function failed (${response.status})`
-    );
-  }
-
-  const contentType = response.headers.get('content-type') || '';
-  if (contentType.includes('text/event-stream')) {
-    const reply = await readSseStream(
-      response,
-      (parsed) => {
-        const p = parsed as { delta?: string };
-        return typeof p?.delta === 'string' ? p.delta : '';
+  const linked = createLinkedController(signal, EDGE_FUNCTION_TIMEOUT_MS);
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${bearerToken}`,
       },
-      onToken
-    );
-    if (!reply) {
-      throw new AiError('API_ERROR', 'Empty streamed reply from Edge Function.');
-    }
-    return reply;
-  }
+      signal: linked.signal,
+      body: JSON.stringify({
+        prompt,
+        messages: history,
+        noteContext,
+        stream: true,
+      }),
+    });
 
-  const data = (await response.json().catch(() => ({}))) as { reply?: string };
-  const reply = String(data?.reply ?? '').trim();
-  if (!reply) {
-    throw new AiError('API_ERROR', 'Empty reply from Edge Function.');
+    if (!response.ok) {
+      const errData = await response.json().catch(() => ({}));
+      throw new AiError(
+        'API_ERROR',
+        errData?.message ||
+          errData?.error ||
+          `Edge Function failed (${response.status})`
+      );
+    }
+
+    const contentType = response.headers.get('content-type') || '';
+    if (contentType.includes('text/event-stream')) {
+      const reply = await readSseStream(
+        response,
+        (parsed) => {
+          const p = parsed as { delta?: string };
+          return typeof p?.delta === 'string' ? p.delta : '';
+        },
+        onToken
+      );
+      if (!reply) {
+        throw new AiError('API_ERROR', 'Empty streamed reply from Edge Function.');
+      }
+      return reply;
+    }
+
+    const data = (await response.json().catch(() => ({}))) as { reply?: string };
+    const reply = String(data?.reply ?? '').trim();
+    if (!reply) {
+      throw new AiError('API_ERROR', 'Empty reply from Edge Function.');
+    }
+    onToken?.(reply);
+    return reply;
+  } catch (err) {
+    if (linked.didTimeout() && !signal?.aborted) {
+      throw new AiError('API_ERROR', 'Edge Function request timed out.');
+    }
+    throw err;
+  } finally {
+    linked.cleanup();
   }
-  onToken?.(reply);
-  return reply;
 }
 
 function formatFreeAiPrompt(
@@ -370,6 +519,93 @@ function formatFreeAiPrompt(
   return [systemMsg, '', ...turns, 'Assistant:'].join('\n');
 }
 
+function extractFreeAiReply(rawText: string): string {
+  const trimmed = rawText.trim();
+  if (!trimmed) return '';
+
+  try {
+    const data = JSON.parse(trimmed) as {
+      response?: unknown;
+      text?: unknown;
+      result?: unknown;
+      output?: unknown;
+      choices?: Array<{ message?: { content?: unknown }; text?: unknown }>;
+    };
+    const candidate =
+      data?.response ??
+      data?.choices?.[0]?.message?.content ??
+      data?.choices?.[0]?.text ??
+      data?.text ??
+      data?.result ??
+      data?.output ??
+      '';
+    return typeof candidate === 'string' ? candidate.trim() : '';
+  } catch {
+    // Plain-text fallback (ignore HTML error pages)
+    if (/^\s*<!doctype|^\s*<html/i.test(trimmed)) return '';
+    return trimmed;
+  }
+}
+
+async function callFreeAiOnce(
+  formattedPrompt: string,
+  signal?: AbortSignal
+): Promise<string> {
+  const linked = createLinkedController(signal, FREE_AI_TIMEOUT_MS);
+  try {
+    const response = await fetch(FREE_AI_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: linked.signal,
+      body: JSON.stringify({ prompt: formattedPrompt }),
+    });
+
+    const rawText = await response.text().catch(() => '');
+
+    if (!response.ok) {
+      let rawMessage = '';
+      try {
+        const data = JSON.parse(rawText) as {
+          error?: string | { message?: string };
+          message?: string;
+        };
+        rawMessage = String(
+          (typeof data?.error === 'object' ? data.error?.message : data?.error) ||
+            data?.message ||
+            ''
+        );
+      } catch {
+        // ignore JSON parse error on error body
+      }
+      if (response.status === 402 || response.status === 429) {
+        throw new AiError(
+          'API_ERROR',
+          'The free AI service is currently rate-limited. Wait a minute and try again, or add a personal Gemini API key in AI Settings.'
+        );
+      }
+      const message =
+        rawMessage || `Free AI request failed (${response.status})`;
+      throw new AiError('API_ERROR', message);
+    }
+
+    const reply = extractFreeAiReply(rawText);
+    if (!reply) {
+      throw new AiError('API_ERROR', 'Free AI returned an empty response.');
+    }
+    return reply;
+  } catch (err) {
+    if (linked.didTimeout() && !signal?.aborted) {
+      throw new AiError(
+        'API_ERROR',
+        'The AI service took too long to respond. Please try again.'
+      );
+    }
+    throw err;
+  } finally {
+    linked.cleanup();
+  }
+}
+
 async function callFreeAiDirect(
   prompt: string,
   messages: AiMessage[],
@@ -379,39 +615,29 @@ async function callFreeAiDirect(
 ): Promise<string> {
   const formattedPrompt = formatFreeAiPrompt(noteContext, messages, prompt);
 
-  const response = await fetch(FREE_AI_ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    signal,
-    body: JSON.stringify({ prompt: formattedPrompt }),
-  });
-
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    const rawMessage = String(data?.error?.message || data?.error || '');
-    if (response.status === 402 || response.status === 429) {
-      throw new AiError(
-        'API_ERROR',
-        'The free AI service is currently rate-limited. Wait a minute and try again, or add a personal Gemini API key in AI Settings.'
-      );
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= FREE_AI_MAX_ATTEMPTS; attempt++) {
+    try {
+      const reply = await callFreeAiOnce(formattedPrompt, signal);
+      onToken?.(reply);
+      return reply;
+    } catch (err) {
+      lastError = err;
+      if (isAbortError(err) && signal?.aborted) {
+        throw err;
+      }
+      const isRateLimited =
+        err instanceof AiError && /rate-limited/i.test(err.message);
+      if (isRateLimited || attempt >= FREE_AI_MAX_ATTEMPTS) {
+        throw err;
+      }
+      await sleepWithSignal(500 * attempt, signal);
     }
-    const message =
-      rawMessage || `Free AI request failed (${response.status})`;
-    throw new AiError('API_ERROR', message);
   }
 
-  const data = (await response.json().catch(() => ({}))) as {
-    response?: string;
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  const reply = String(
-    data?.response ?? data?.choices?.[0]?.message?.content ?? ''
-  ).trim();
-  if (!reply) {
-    throw new AiError('API_ERROR', 'Free AI returned an empty response.');
-  }
-  onToken?.(reply);
-  return reply;
+  throw lastError instanceof Error
+    ? lastError
+    : new AiError('API_ERROR', 'Failed to get a response from AI.');
 }
 
 export async function askNoteAi(params: {
@@ -437,8 +663,12 @@ export async function askNoteAi(params: {
     );
   }
 
-  // 2. Try Supabase Edge Function with live SSE streaming
-  if (isSupabaseConfigured && supabase) {
+  // 2. Try Supabase Edge Function with live SSE streaming (unless recently failed)
+  if (
+    isSupabaseConfigured &&
+    supabase &&
+    Date.now() >= edgeFunctionCooldownUntil
+  ) {
     try {
       return await callEdgeFunctionStreaming(
         prompt,
@@ -448,13 +678,11 @@ export async function askNoteAi(params: {
         signal
       );
     } catch (err) {
-      if (
-        (err instanceof DOMException && err.name === 'AbortError') ||
-        (err instanceof Error && err.name === 'AbortError')
-      ) {
+      if (isAbortError(err) && signal?.aborted) {
         throw err;
       }
-      // Fall back to direct free AI endpoint if Edge Function isn't deployed
+      edgeFunctionCooldownUntil = Date.now() + EDGE_FUNCTION_COOLDOWN_MS;
+      // Fall back to direct free AI endpoint if Edge Function fails or isn't deployed
     }
   }
 

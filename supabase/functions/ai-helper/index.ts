@@ -28,6 +28,7 @@ const GEMINI_MODEL = "gemini-2.5-flash";
 const FREE_AI_ENDPOINT =
   "https://devtoolbox-api.devtoolbox-api.workers.dev/ai/generate";
 const FREE_AI_MODEL = "llama-3.2-3b-instruct";
+const UPSTREAM_TIMEOUT_MS = 25_000;
 
 // Sliding-window per-IP rate limiter
 const ipHits = new Map<string, number[]>();
@@ -230,6 +231,24 @@ function pipeUpstreamSseToNormalizedSse(
             }
           }
         }
+        buffer += decoder.decode();
+        for (const rawLine of buffer.split(/\r?\n/)) {
+          const line = rawLine.trim();
+          if (!line || !line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === "[DONE]") continue;
+          try {
+            const parsed = JSON.parse(payload);
+            const delta = extractDelta(parsed);
+            if (delta) {
+              controller.enqueue(
+                encoder.encode(`data: ${JSON.stringify({ delta })}\n\n`)
+              );
+            }
+          } catch {
+            // Ignore trailing parse errors
+          }
+        }
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
         controller.close();
       } catch (err) {
@@ -275,6 +294,7 @@ async function streamGemini(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemInstruction }] },
         contents,
@@ -362,6 +382,7 @@ async function callGemini(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
       body: JSON.stringify({
         systemInstruction: {
           parts: [{ text: systemInstruction }],
@@ -404,6 +425,7 @@ async function callFreeAi(
   const res = await fetch(FREE_AI_ENDPOINT, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     body: JSON.stringify({ prompt: formattedPrompt }),
   });
 
@@ -481,22 +503,30 @@ Deno.serve(async (req: Request) => {
   try {
     if (payload.stream) {
       if (apiKey) {
-        const systemInstruction = buildSystemInstruction(payload.noteContext);
-        return await streamGemini(
-          apiKey,
-          systemInstruction,
-          history,
-          prompt,
-          corsHeaders
-        );
+        try {
+          const systemInstruction = buildSystemInstruction(payload.noteContext);
+          return await streamGemini(
+            apiKey,
+            systemInstruction,
+            history,
+            prompt,
+            corsHeaders
+          );
+        } catch {
+          // Fall back to Free AI if Gemini fails
+        }
       }
       return await streamFreeAi(payload.noteContext, history, prompt, corsHeaders);
     }
 
     if (apiKey) {
-      const systemInstruction = buildSystemInstruction(payload.noteContext);
-      const reply = await callGemini(apiKey, systemInstruction, history, prompt);
-      return jsonResponse({ reply, model: GEMINI_MODEL }, 200, corsHeaders);
+      try {
+        const systemInstruction = buildSystemInstruction(payload.noteContext);
+        const reply = await callGemini(apiKey, systemInstruction, history, prompt);
+        return jsonResponse({ reply, model: GEMINI_MODEL }, 200, corsHeaders);
+      } catch {
+        // Fall back to Free AI if Gemini fails
+      }
     }
 
     const { reply, model } = await callFreeAi(

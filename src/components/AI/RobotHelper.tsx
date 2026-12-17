@@ -17,6 +17,7 @@ import {
   Maximize2,
   Minimize2,
   Quote,
+  RotateCcw,
   Send,
   Settings,
   Sparkles,
@@ -261,6 +262,13 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
             },
           });
 
+          if (!reply || !reply.trim()) {
+            throw new AiError(
+              'API_ERROR',
+              'The AI returned an empty response. Please try again.'
+            );
+          }
+
           const finalList = [
             ...previousMessages,
             userMsg,
@@ -273,8 +281,9 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
           void saveAiChatHistory(targetNoteId, finalList);
         } catch (err) {
           const isAbort =
-            (err instanceof DOMException && err.name === 'AbortError') ||
-            (err instanceof Error && err.name === 'AbortError');
+            controller.signal.aborted &&
+            ((err instanceof DOMException && err.name === 'AbortError') ||
+              (err instanceof Error && err.name === 'AbortError'));
 
           setChatsByNote((prev) => {
             const list = prev[targetNoteId] ?? [];
@@ -398,6 +407,23 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
       });
       void clearAiChatHistory(noteId);
       setErrorMsg(null);
+    };
+
+    const handleRetryLast = () => {
+      if (isLoading) return;
+      const current = chatsByNoteRef.current[noteId] ?? [];
+      const last = current[current.length - 1];
+      if (!last || last.role !== 'user') return;
+      const trimmedHistory = current.slice(0, -1);
+      chatsByNoteRef.current = {
+        ...chatsByNoteRef.current,
+        [noteId]: trimmedHistory,
+      };
+      setChatsByNote((prev) => ({
+        ...prev,
+        [noteId]: trimmedHistory,
+      }));
+      void handleSend(last.content);
     };
 
     useBackHandler(isOpen, () => setIsOpen(false));
@@ -710,16 +736,29 @@ export const RobotHelper = forwardRef<RobotHelperHandle, RobotHelperProps>(
                     {errorMsg && (
                       <div className="p-2.5 rounded-xl border border-red-500/30 bg-red-500/10 text-[11px] text-red-600 dark:text-red-400 space-y-1.5">
                         <p>{errorMsg}</p>
-                        {!hasSavedKey && (
-                          <button
-                            type="button"
-                            onClick={() => setShowSettings(true)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-red-500/15 hover:bg-red-500/25 font-medium transition-colors cursor-pointer"
-                          >
-                            <KeyRound className="w-3 h-3" />
-                            <span>Add Gemini Key in Settings</span>
-                          </button>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {messages[messages.length - 1]?.role === 'user' && (
+                            <button
+                              type="button"
+                              onClick={handleRetryLast}
+                              disabled={isLoading}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-red-500/15 hover:bg-red-500/25 font-medium transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Retry</span>
+                            </button>
+                          )}
+                          {!hasSavedKey && (
+                            <button
+                              type="button"
+                              onClick={() => setShowSettings(true)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-red-500/15 hover:bg-red-500/25 font-medium transition-colors cursor-pointer"
+                            >
+                              <KeyRound className="w-3 h-3" />
+                              <span>Add Gemini Key in Settings</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
 
