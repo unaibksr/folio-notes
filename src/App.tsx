@@ -11,6 +11,7 @@ import React, {
 import {
   Archive,
   ArrowLeft,
+  ArrowLeftRight,
   BookOpen,
   Cloud,
   CloudOff,
@@ -164,6 +165,50 @@ function loadInitialFontScale(): number {
   }
 }
 
+const WORKSPACE_SCOPE_STORAGE_KEY = 'folio-workspace-scope';
+const WORKSPACE_SUBJECT_STORAGE_KEY = 'folio-workspace-subject';
+
+function loadInitialWorkspaceScope(): WorkspaceScope | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(WORKSPACE_SCOPE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      'kind' in parsed &&
+      parsed.kind === 'teacher'
+    ) {
+      return { kind: 'teacher' };
+    }
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      'kind' in parsed &&
+      parsed.kind === 'folder' &&
+      'folderId' in parsed &&
+      typeof parsed.folderId === 'string' &&
+      parsed.folderId.trim().length > 0
+    ) {
+      return { kind: 'folder', folderId: parsed.folderId };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function loadInitialSubject(): SubjectFilter {
+  if (typeof window === 'undefined') return 'all';
+  try {
+    const saved = window.sessionStorage.getItem(WORKSPACE_SUBJECT_STORAGE_KEY);
+    return saved && saved.length > 0 ? saved : 'all';
+  } catch {
+    return 'all';
+  }
+}
+
 function readUrlDeepLink(): { folderId: string | null; noteId: string | null } {
   if (typeof window === 'undefined') {
     return { folderId: null, noteId: null };
@@ -181,6 +226,7 @@ function readUrlDeepLink(): { folderId: string | null; noteId: string | null } {
 
 export function App() {
   const initialDeepLink = useMemo(() => readUrlDeepLink(), []);
+  const initialScope = useMemo(() => loadInitialWorkspaceScope(), []);
 
   const [notes, setNotes] = useState<Note[]>([]);
   const [archivedNotes, setArchivedNotes] = useState<Note[]>([]);
@@ -189,7 +235,9 @@ export function App() {
     initialDeepLink.noteId
   );
   const [activeFilter, setActiveFilter] = useState<FolderFilter>('all');
-  const [activeSubject, setActiveSubject] = useState<SubjectFilter>('all');
+  const [activeSubject, setActiveSubject] = useState<SubjectFilter>(
+    loadInitialSubject
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -203,9 +251,9 @@ export function App() {
     useState<ConfirmDialogConfig | null>(null);
 
   const [workspaceScope, setWorkspaceScope] = useState<WorkspaceScope | null>(
-    null
+    initialScope
   );
-  const [scopePromptOpen, setScopePromptOpen] = useState(true);
+  const [scopePromptOpen, setScopePromptOpen] = useState(initialScope === null);
 
   // Mobile stack navigation
   const [mobileTab, setMobileTab] = useState<MobileTab>('notes');
@@ -720,6 +768,23 @@ export function App() {
     }
   }, [workspaceScope, activeNote?.folderId, resolvedActiveNoteId]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (workspaceScope) {
+        window.sessionStorage.setItem(
+          WORKSPACE_SCOPE_STORAGE_KEY,
+          JSON.stringify(workspaceScope)
+        );
+      } else {
+        window.sessionStorage.removeItem(WORKSPACE_SCOPE_STORAGE_KEY);
+      }
+      window.sessionStorage.setItem(WORKSPACE_SUBJECT_STORAGE_KEY, activeSubject);
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }, [workspaceScope, activeSubject]);
+
   const folderMap = useMemo(
     () => new Map(folders.map((f) => [f.id, f])),
     [folders]
@@ -743,17 +808,24 @@ export function App() {
   }, []);
 
   const handleSelectScope = useCallback(
-    async (scope: WorkspaceScope) => {
+    async (scope: WorkspaceScope, subject: SubjectFilter = 'all') => {
       await flushPendingSave();
       setWorkspaceScope(scope);
       setScopePromptOpen(false);
       setSearchQuery('');
-      setActiveSubject('all');
+      setActiveSubject(subject);
       setMobileEditorOpen(false);
       if (scope.kind === 'teacher') {
         setActiveFilter('all');
       } else {
         setMobileTab('notes');
+        const folderNotes = notesRef.current.filter(
+          (n) => n.folderId === scope.folderId
+        );
+        const matchingNotes = filterNotesBySubject(folderNotes, subject);
+        const nextNoteId = matchingNotes[0]?.id ?? null;
+        activeNoteIdRef.current = nextNoteId;
+        setActiveNoteId(nextNoteId);
       }
     },
     [flushPendingSave]
@@ -1267,11 +1339,17 @@ export function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setIsPaletteOpen(true)}
-                className="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors cursor-pointer"
-                title="Command Palette"
+                onClick={() => setScopePromptOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                title={
+                  scopeLabel
+                    ? `Current view: ${scopeLabel} (tap to switch)`
+                    : 'Switch student or workspace'
+                }
+                aria-label="Switch student or workspace"
               >
-                <Search className="w-4 h-4" />
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+                <span>Switch</span>
               </button>
             </div>
           </header>
@@ -1916,9 +1994,13 @@ export function App() {
       {(scopePromptOpen || workspaceScope === null) && (
         <StartupFolderPrompt
           folders={folders}
+          notes={notes}
           currentScope={workspaceScope}
+          currentSubject={resolvedActiveSubject}
           canDismiss={workspaceScope !== null}
-          onSelectScope={(scope) => void handleSelectScope(scope)}
+          onSelectScope={(scope, subject) =>
+            void handleSelectScope(scope, subject)
+          }
           onClose={() => setScopePromptOpen(false)}
         />
       )}

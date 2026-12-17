@@ -68,11 +68,6 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     touch-action: manipulation;
-  }
-
-  html.fullscreen-mode,
-  html.fullscreen-mode body,
-  html.fullscreen-mode #root {
     overscroll-behavior: none;
     overscroll-behavior-y: none;
   }
