@@ -32,7 +32,12 @@ export class AiError extends Error {
 }
 
 const GEMINI_API_KEY_STORAGE = 'folio-gemini-api-key';
+const GROQ_API_KEY_STORAGE = 'folio-groq-api-key';
 const GEMINI_MODEL = 'gemini-2.5-flash';
+const GROQ_TRANSCRIPTION_ENDPOINT =
+  'https://api.groq.com/openai/v1/audio/transcriptions';
+const GROQ_WHISPER_MODEL = 'whisper-large-v3-turbo';
+const GROQ_TRANSCRIPTION_TIMEOUT_MS = 25_000;
 const FREE_AI_ENDPOINT =
   'https://devtoolbox-api.devtoolbox-api.workers.dev/ai/generate';
 const MAX_NOTE_CHARS_ONLINE = 24000;
@@ -135,6 +140,37 @@ export function setStoredGeminiApiKey(key: string): void {
       sessionStorage.setItem(GEMINI_API_KEY_STORAGE, trimmed);
     } else {
       sessionStorage.removeItem(GEMINI_API_KEY_STORAGE);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getStoredGroqApiKey(): string {
+  try {
+    const stored = (
+      sessionStorage.getItem(GROQ_API_KEY_STORAGE) ||
+      localStorage.getItem(GROQ_API_KEY_STORAGE) ||
+      ''
+    ).trim();
+    if (stored) return stored;
+  } catch {
+    // ignore storage errors
+  }
+  const envKey = (
+    import.meta.env?.VITE_GROQ_API_KEY as string | undefined
+  )?.trim();
+  return envKey || '';
+}
+
+export function setStoredGroqApiKey(key: string): void {
+  try {
+    const trimmed = key.trim();
+    localStorage.removeItem(GROQ_API_KEY_STORAGE);
+    if (trimmed) {
+      sessionStorage.setItem(GROQ_API_KEY_STORAGE, trimmed);
+    } else {
+      sessionStorage.removeItem(GROQ_API_KEY_STORAGE);
     }
   } catch {
     // ignore storage errors
@@ -688,4 +724,175 @@ export async function askNoteAi(params: {
 
   // 3. Direct free no-key AI fallback
   return callFreeAiDirect(prompt, messages, noteContext, onToken, signal);
+}
+
+function getAudioFileExtension(mimeType: string): string {
+  const lower = mimeType.toLowerCase();
+  if (lower.includes('mp4') || lower.includes('m4a')) return 'm4a';
+  if (lower.includes('ogg')) return 'ogg';
+  if (lower.includes('mpeg') || lower.includes('mp3')) return 'mp3';
+  if (lower.includes('wav')) return 'wav';
+  return 'webm';
+}
+
+async function getSupabaseBearerToken(): Promise<string> {
+  if (!supabase || !supabaseAnonKey) return '';
+  let bearerToken = supabaseAnonKey;
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (session?.access_token) {
+      bearerToken = session.access_token;
+    }
+  } catch {
+    // Use anon key
+  }
+  return bearerToken;
+}
+
+export async function transcribeAudioWithGroq(params: {
+  audioBlob: Blob;
+  signal?: AbortSignal;
+}): Promise<string> {
+  const { audioBlob, signal } = params;
+  if (!audioBlob || audioBlob.size === 0) {
+    throw new AiError('API_ERROR', 'Recorded audio is empty.');
+  }
+
+  const ext = getAudioFileExtension(audioBlob.type || 'audio/webm');
+  const fileName = `voice.${ext}`;
+  const localGroqKey = getStoredGroqApiKey();
+
+  if (localGroqKey) {
+    const formData = new FormData();
+    formData.append('file', audioBlob, fileName);
+    formData.append('model', GROQ_WHISPER_MODEL);
+    formData.append('response_format', 'json');
+
+    const linked = createLinkedController(signal, GROQ_TRANSCRIPTION_TIMEOUT_MS);
+    try {
+      const response = await fetch(GROQ_TRANSCRIPTION_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${localGroqKey}`,
+        },
+        signal: linked.signal,
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        const message = String(
+          data?.error?.message ||
+            data?.message ||
+            `Groq transcription failed (${response.status})`
+        );
+        if (response.status === 401 || response.status === 403) {
+          throw new AiError(
+            'MISSING_API_KEY',
+            'Your Groq API key is invalid or expired. Please update it in AI Settings.'
+          );
+        }
+        if (response.status === 429) {
+          throw new AiError(
+            'API_ERROR',
+            'Groq voice transcription is rate-limited. Wait a moment and try again.'
+          );
+        }
+        throw new AiError('API_ERROR', message);
+      }
+
+      const data = (await response.json().catch(() => ({}))) as {
+        text?: unknown;
+      };
+      const transcript =
+        typeof data?.text === 'string' ? data.text.trim() : '';
+      if (!transcript) {
+        throw new AiError(
+          'API_ERROR',
+          'No speech was detected in the recording.'
+        );
+      }
+      return transcript;
+    } catch (err) {
+      if (linked.didTimeout() && !signal?.aborted) {
+        throw new AiError(
+          'API_ERROR',
+          'Voice transcription timed out. Please try again.'
+        );
+      }
+      throw err;
+    } finally {
+      linked.cleanup();
+    }
+  }
+
+  if (isSupabaseConfigured && supabase && supabaseUrl && supabaseAnonKey) {
+    const formData = new FormData();
+    formData.append('file', audioBlob, fileName);
+
+    const bearerToken = await getSupabaseBearerToken();
+    const endpoint = `${supabaseUrl.replace(/\/$/, '')}/functions/v1/ai-helper`;
+    const linked = createLinkedController(signal, GROQ_TRANSCRIPTION_TIMEOUT_MS);
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          apikey: supabaseAnonKey,
+          Authorization: `Bearer ${bearerToken}`,
+        },
+        signal: linked.signal,
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        if (
+          errData?.error === 'MISSING_GROQ_KEY' ||
+          response.status === 404 ||
+          response.status === 502
+        ) {
+          throw new AiError(
+            'MISSING_API_KEY',
+            'Add a Groq API key in AI Settings to use voice-to-text.'
+          );
+        }
+        throw new AiError(
+          'API_ERROR',
+          errData?.message ||
+            errData?.error ||
+            `Voice transcription failed (${response.status})`
+        );
+      }
+
+      const data = (await response.json().catch(() => ({}))) as {
+        text?: unknown;
+      };
+      const transcript =
+        typeof data?.text === 'string' ? data.text.trim() : '';
+      if (!transcript) {
+        throw new AiError(
+          'API_ERROR',
+          'No speech was detected in the recording.'
+        );
+      }
+      return transcript;
+    } catch (err) {
+      if (linked.didTimeout() && !signal?.aborted) {
+        throw new AiError(
+          'API_ERROR',
+          'Voice transcription timed out. Please try again.'
+        );
+      }
+      throw err;
+    } finally {
+      linked.cleanup();
+    }
+  }
+
+  throw new AiError(
+    'MISSING_API_KEY',
+    'Add a Groq API key in AI Settings to use voice-to-text.'
+  );
 }

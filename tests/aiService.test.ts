@@ -29,6 +29,8 @@ import {
   askNoteAi,
   resetAiServiceState,
   setStoredGeminiApiKey,
+  setStoredGroqApiKey,
+  transcribeAudioWithGroq,
 } from '../src/services/aiService';
 
 function createMemoryStorage() {
@@ -181,5 +183,54 @@ describe('aiService', () => {
 
     expect(reply).toBe('Hello world!');
     expect(streamed).toEqual(['Hello ', 'Hello world!']);
+  });
+
+  it('transcribes audio directly via Groq when session Groq key is set', async () => {
+    setStoredGroqApiKey('gsk_test_123');
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(JSON.stringify({ text: '  Explain photosynthesis simply  ' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+    globalThis.fetch = fetchMock;
+
+    const audioBlob = new Blob(['audio-bytes'], { type: 'audio/webm' });
+    const text = await transcribeAudioWithGroq({ audioBlob });
+
+    expect(text).toBe('Explain photosynthesis simply');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://api.groq.com/openai/v1/audio/transcriptions');
+    expect((init?.headers as Record<string, string>)?.Authorization).toBe(
+      'Bearer gsk_test_123'
+    );
+  });
+
+  it('falls back to Supabase Edge Function for Groq transcription when no local key', async () => {
+    mockSupabaseState.isSupabaseConfigured = true;
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(JSON.stringify({ text: 'Summarize my notes' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+    globalThis.fetch = fetchMock;
+
+    const audioBlob = new Blob(['audio-bytes'], { type: 'audio/mp4' });
+    const text = await transcribeAudioWithGroq({ audioBlob });
+
+    expect(text).toBe('Summarize my notes');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://example.supabase.co/functions/v1/ai-helper'
+    );
+  });
+
+  it('throws MISSING_API_KEY when no Groq key or Supabase endpoint is available', async () => {
+    const audioBlob = new Blob(['audio-bytes'], { type: 'audio/webm' });
+    await expect(transcribeAudioWithGroq({ audioBlob })).rejects.toMatchObject({
+      code: 'MISSING_API_KEY',
+    });
   });
 });

@@ -28,6 +28,10 @@ const GEMINI_MODEL = "gemini-2.5-flash";
 const FREE_AI_ENDPOINT =
   "https://devtoolbox-api.devtoolbox-api.workers.dev/ai/generate";
 const FREE_AI_MODEL = "llama-3.2-3b-instruct";
+const GROQ_TRANSCRIPTION_ENDPOINT =
+  "https://api.groq.com/openai/v1/audio/transcriptions";
+const GROQ_WHISPER_MODEL = "whisper-large-v3-turbo";
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 25_000;
 
 // Sliding-window per-IP rate limiter
@@ -447,6 +451,80 @@ async function callFreeAi(
   return { reply, model: String(data?.model || FREE_AI_MODEL) };
 }
 
+async function handleGroqTranscription(
+  req: Request,
+  corsHeaders: Record<string, string>
+): Promise<Response> {
+  const groqApiKey = Deno.env.get("GROQ_API_KEY")?.trim();
+  if (!groqApiKey) {
+    return jsonResponse(
+      {
+        error: "MISSING_GROQ_KEY",
+        message: "GROQ_API_KEY is not configured on the server.",
+      },
+      503,
+      corsHeaders
+    );
+  }
+
+  const contentLength = Number(req.headers.get("content-length") ?? "0");
+  if (contentLength > MAX_AUDIO_BYTES) {
+    return jsonResponse({ error: "Audio file too large" }, 413, corsHeaders);
+  }
+
+  let incomingForm: FormData;
+  try {
+    incomingForm = await req.formData();
+  } catch {
+    return jsonResponse({ error: "Invalid multipart form data" }, 400, corsHeaders);
+  }
+
+  const file = incomingForm.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    return jsonResponse({ error: "Audio file is required" }, 400, corsHeaders);
+  }
+  if (file.size > MAX_AUDIO_BYTES) {
+    return jsonResponse({ error: "Audio file too large" }, 413, corsHeaders);
+  }
+
+  const groqForm = new FormData();
+  groqForm.append("file", file, file.name || "voice.webm");
+  groqForm.append("model", GROQ_WHISPER_MODEL);
+  groqForm.append("response_format", "json");
+
+  try {
+    const res = await fetch(GROQ_TRANSCRIPTION_ENDPOINT, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${groqApiKey}`,
+      },
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      body: groqForm,
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return jsonResponse(
+        {
+          error: "GROQ_ERROR",
+          message:
+            data?.error?.message ||
+            data?.message ||
+            `Groq transcription error (${res.status})`,
+        },
+        res.status === 429 ? 429 : 502,
+        corsHeaders
+      );
+    }
+
+    const text = typeof data?.text === "string" ? data.text.trim() : "";
+    return jsonResponse({ text, model: GROQ_WHISPER_MODEL }, 200, corsHeaders);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Transcription failed";
+    return jsonResponse({ error: "GROQ_ERROR", message }, 502, corsHeaders);
+  }
+}
+
 Deno.serve(async (req: Request) => {
   const { headers: corsHeaders, allowed } = getCorsHeaders(req);
 
@@ -471,6 +549,11 @@ Deno.serve(async (req: Request) => {
       429,
       corsHeaders
     );
+  }
+
+  const contentType = req.headers.get("content-type") ?? "";
+  if (contentType.includes("multipart/form-data")) {
+    return handleGroqTranscription(req, corsHeaders);
   }
 
   const contentLength = Number(req.headers.get("content-length") ?? "0");
