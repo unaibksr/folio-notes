@@ -52,12 +52,14 @@ describe('aiService', () => {
   beforeEach(() => {
     resetAiServiceState();
     mockSupabaseState.isSupabaseConfigured = false;
+    vi.stubEnv('VITE_GROQ_API_KEY', '');
     vi.stubGlobal('sessionStorage', createMemoryStorage());
     vi.stubGlobal('localStorage', createMemoryStorage());
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });

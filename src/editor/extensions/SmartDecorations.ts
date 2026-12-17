@@ -6,7 +6,43 @@ import { containsRtlScript } from '../../utils/text';
 
 const smartDecorationsKey = new PluginKey<DecorationSet>('smartDecorations');
 const QUOTE_REGEX = /("[^"\n]{2,140}"|“[^”\n]{2,140}”)/g;
-const LABEL_REGEX = /^([A-Za-z][A-Za-z0-9 _-]{1,24}:)(?=\s|$)/;
+const LABEL_REGEX = /^([A-Za-z][A-Za-z0-9 _-]{0,24}:)(?=\s|$)/;
+
+function findTextRangeInBlock(
+  blockNode: ProseMirrorNode,
+  blockPos: number,
+  targetStart: number,
+  targetLength: number
+): { from: number; to: number } | null {
+  const targetEnd = targetStart + targetLength;
+  let textOffset = 0;
+  let from: number | null = null;
+  let to: number | null = null;
+
+  blockNode.descendants((child, relPos) => {
+    if (to !== null) return false;
+    if (child.isText && child.text) {
+      const nodeStart = textOffset;
+      const nodeEnd = nodeStart + child.text.length;
+      if (from === null && targetStart >= nodeStart && targetStart < nodeEnd) {
+        from = blockPos + 1 + relPos + (targetStart - nodeStart);
+      }
+      if (from !== null && targetEnd <= nodeEnd) {
+        to = blockPos + 1 + relPos + (targetEnd - nodeStart);
+        return false;
+      }
+      textOffset = nodeEnd;
+    } else if (child.isLeaf && !child.isText) {
+      textOffset += child.textContent.length;
+    }
+    return true;
+  });
+
+  if (from !== null && to !== null && to > from) {
+    return { from, to };
+  }
+  return null;
+}
 
 function collectDecorationsInRange(
   doc: ProseMirrorNode,
@@ -34,29 +70,39 @@ function collectDecorationsInRange(
       }
     }
 
-    // 2. Colon-prefixed labels at start of paragraph (e.g. "Note:", "Key Idea:")
-    //    and sentences/paragraphs ending with ":" (e.g. "Here are the main points:")
+    // 2. Colon-prefixed labels at start of paragraph (e.g. "Q:", "Note:", "Key Idea:")
+    //    and longer sentences ending with ":" (e.g. "Here are the main points to remember:")
     if (node.type.name === 'paragraph') {
-      const trimmedText = node.textContent.trim();
-      const endsWithColon =
-        trimmedText.length > 1 &&
-        trimmedText.endsWith(':') &&
-        !/https?:$/i.test(trimmedText);
+      const rawText = node.textContent;
+      const trimmedStart = rawText.trimStart();
+      const leadingSpaces = rawText.length - trimmedStart.length;
+      const labelMatch = trimmedStart.match(LABEL_REGEX);
 
-      if (endsWithColon) {
-        decorations.push(
-          Decoration.node(pos, pos + node.nodeSize, {
-            class: 'folio-colon-sentence',
-          })
+      if (labelMatch && !/^https?:$/i.test(labelMatch[1])) {
+        const range = findTextRangeInBlock(
+          node,
+          pos,
+          leadingSpaces,
+          labelMatch[1].length
         );
-      } else if (node.firstChild?.isText && node.firstChild.text) {
-        const firstText = node.firstChild.text;
-        const labelMatch = firstText.match(LABEL_REGEX);
-        if (labelMatch) {
-          const labelLen = labelMatch[1].length;
+        if (range) {
           decorations.push(
-            Decoration.inline(pos + 1, pos + 1 + labelLen, {
+            Decoration.inline(range.from, range.to, {
               class: 'folio-colon-label',
+            })
+          );
+        }
+      } else {
+        const trimmedText = rawText.trim();
+        const endsWithColon =
+          trimmedText.length > 1 &&
+          trimmedText.endsWith(':') &&
+          !/https?:$/i.test(trimmedText);
+
+        if (endsWithColon) {
+          decorations.push(
+            Decoration.node(pos, pos + node.nodeSize, {
+              class: 'folio-colon-sentence',
             })
           );
         }
