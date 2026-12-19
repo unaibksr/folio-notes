@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AlertCircle,
   Archive,
+  ArrowLeftRight,
   BookOpen,
   Check,
   Clock,
@@ -253,10 +254,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={onOpenScopePrompt}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] shrink-0 transition-colors cursor-pointer"
-                title={scopeLabel ? `Current view: ${scopeLabel} (click to switch)` : 'Switch workspace'}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-tertiary)] text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] shrink-0 transition-colors cursor-pointer"
+                title={scopeLabel ? `Current view: ${scopeLabel} (click to switch)` : 'Switch student or workspace'}
+                aria-label="Switch student or workspace"
               >
-                Switch
+                <ArrowLeftRight className="w-3 h-3" />
+                <span>Switch</span>
               </button>
             )}
           </div>
@@ -271,7 +274,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       ) : (
         <>
-          <div className="px-3 pb-2.5 border-b border-[var(--border-color)]">
+          <div className="px-3 pb-2.5 border-b border-[var(--border-color)] space-y-2">
+            {onOpenScopePrompt && (
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={onOpenScopePrompt}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors cursor-pointer bg-[#FEF08A] hover:bg-[#FDE047] text-[#14532D] border border-[#16A34A]/45 shadow-xs"
+                  title={scopeLabel ? `Current view: ${scopeLabel} (click to switch)` : 'Switch folder view'}
+                >
+                  <GraduationCap className="w-3 h-3 text-[#15803D]" />
+                  <span>Sir Unaib</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenScopePrompt}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-tertiary)] text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] shrink-0 transition-colors cursor-pointer"
+                  title={scopeLabel ? `Current view: ${scopeLabel} (click to switch)` : 'Switch student or workspace'}
+                  aria-label="Switch student or workspace"
+                >
+                  <ArrowLeftRight className="w-3 h-3" />
+                  <span>Switch</span>
+                </button>
+              </div>
+            )}
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               <button
                 type="button"
@@ -384,17 +410,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </span>
                 )}
               </button>
-              {onOpenScopePrompt && (
-                <button
-                  type="button"
-                  onClick={onOpenScopePrompt}
-                  className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold shrink-0 transition-colors cursor-pointer bg-[#FEF08A] hover:bg-[#FDE047] text-[#14532D] border border-[#16A34A]/45 shadow-xs"
-                  title={scopeLabel ? `Current view: ${scopeLabel} (click to switch)` : 'Switch folder view'}
-                >
-                  <GraduationCap className="w-3 h-3 text-[#15803D]" />
-                  <span>Sir Unaib</span>
-                </button>
-              )}
             </div>
           </div>
 

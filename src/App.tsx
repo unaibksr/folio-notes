@@ -995,6 +995,22 @@ export function App() {
                   >
                     {renderThemeIcon(theme)}
                   </button>
+                  {sidebarCollapsed && (
+                    <button
+                      type="button"
+                      onClick={() => setScopePromptOpen(true)}
+                      className="hidden md:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                      title={
+                        scopeLabel
+                          ? `Current view: ${scopeLabel} (click to switch)`
+                          : 'Switch student or workspace'
+                      }
+                      aria-label="Switch student or workspace"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                      <span>Switch</span>
+                    </button>
+                  )}
                   {!canEditNotes ? (
                     <>
                       <span className="px-2 py-0.5 rounded-full border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[11px] font-medium text-[var(--text-muted)]">
@@ -1270,6 +1286,22 @@ export function App() {
                 >
                   {renderThemeIcon(theme)}
                 </button>
+                {sidebarCollapsed && (
+                  <button
+                    type="button"
+                    onClick={() => setScopePromptOpen(true)}
+                    className="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                    title={
+                      scopeLabel
+                        ? `Current view: ${scopeLabel} (click to switch)`
+                        : 'Switch student or workspace'
+                    }
+                    aria-label="Switch student or workspace"
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                    <span>Switch</span>
+                  </button>
+                )}
               </div>
             </div>
 
